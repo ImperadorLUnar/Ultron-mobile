@@ -37,7 +37,7 @@ fun eligibleReply(notification: Notification, source: String): Pair<PendingInten
 }
 
 private fun target(item: StatusBarNotification): ReplyTarget? {
-    if (item.user != Process.myUserHandle()) return null
+    if (System.currentTimeMillis() - item.postTime !in 0..900_000L || item.user != Process.myUserHandle()) return null
     val n = item.notification
     val (pending, field) = eligibleReply(n, item.packageName) ?: return null
     val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: return null
@@ -46,7 +46,7 @@ private fun target(item: StatusBarNotification): ReplyTarget? {
 }
 
 fun Activity.findReply(person: String): ReplyTarget {
-    val matches = NotificationReader.active(this).mapNotNull(::target)
+    val matches = UltronNotificationListenerService.active(this).mapNotNull(::target)
         .filter { normalized(it.title) == normalized(person) }
     return matches.singleOrNull() ?: throw UserError(if (matches.isEmpty())
         "Sem notificação respondível. Use o título exato da notificação ou abra a conversa pelo WhatsApp."

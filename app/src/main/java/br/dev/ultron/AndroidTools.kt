@@ -51,16 +51,16 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 }
 
-class NotificationReader : NotificationListenerService() {
+class UltronNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() { current = this }
     override fun onListenerDisconnected() { if (current === this) current = null }
     override fun onDestroy() { if (current === this) current = null; super.onDestroy() }
 
     companion object {
-        @Volatile private var current: NotificationReader? = null
+        @Volatile private var current: UltronNotificationListenerService? = null
         fun active(context: Context): Array<android.service.notification.StatusBarNotification> {
             val manager = context.getSystemService(NotificationManager::class.java)
-            if (!manager.isNotificationListenerAccessGranted(ComponentName(context, NotificationReader::class.java))) {
+            if (!manager.isNotificationListenerAccessGranted(ComponentName(context, UltronNotificationListenerService::class.java))) {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 throw UserError("Autorize o Ultron no Android e repita o pedido para ler.")
             }
@@ -122,6 +122,6 @@ suspend fun Activity.execute(command: Command, store: Store): String = when (com
         store.log("memory", command.note)
         "Memória salva neste aparelho."
     }
-    Command.Notifications -> NotificationReader.read(this)
+    Command.Notifications -> UltronNotificationListenerService.read(this)
     else -> information(command)
 }

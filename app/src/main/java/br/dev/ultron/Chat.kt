@@ -14,14 +14,24 @@ import javax.net.ssl.SSLException
 
 class UserError(message: String) : Exception(message)
 
-fun chat(settings: Preferences, text: String, history: List<Entry>): String {
+fun requestPayload(settings: Preferences, text: String, history: List<Entry>): ByteArray {
     val context = JSONArray()
     history.filter { it.kind == "user" || it.kind == "assistant" }.take(6).reversed().forEach {
         context.put(JSONObject().put("role", it.kind).put("content", it.body.take(1500)))
     }
-    val data = JSONObject().put("provider", settings.provider).put("personality", settings.personality)
+    return JSONObject().put("provider", settings.provider).put("personality", settings.personality)
         .put("message", text).put("context", context).toString().toByteArray()
-    return requestWorker(settings, "chat", data) { conn ->
+}
+
+fun planOrChat(settings: Preferences, text: String, history: List<Entry>): Routed {
+    if (settings.provider != "gemini") return Routed(chat(settings, text, history))
+    return requestWorker(settings, "route", requestPayload(settings, text, history)) { conn ->
+        ToolRouter.decode(JSONObject(conn.inputStream.bufferedReader().use { it.readText() }))
+    }
+}
+
+fun chat(settings: Preferences, text: String, history: List<Entry>): String {
+    return requestWorker(settings, "chat", requestPayload(settings, text, history)) { conn ->
         val body = conn.inputStream.bufferedReader().use { it.readText() }
         val reply = JSONObject(body).optString("reply", "").trim()
         if (reply.isEmpty()) throw UserError("O Worker retornou uma resposta vazia.")
@@ -48,7 +58,7 @@ fun fishAudio(settings: Preferences, text: String): ByteArray {
     }
 }
 
-private fun <T> requestWorker(settings: Preferences, route: String, data: ByteArray, read: (HttpsURLConnection) -> T): T {
+internal fun <T> requestWorker(settings: Preferences, route: String, data: ByteArray, read: (HttpsURLConnection) -> T): T {
     if (!validOrigin(settings.origin) || !settings.token.matches(Regex("[!-~]{32,512}"))) {
         throw UserError("Confira a URL HTTPS e o token do Worker em Ajustes.")
     }
@@ -67,6 +77,7 @@ private fun <T> requestWorker(settings: Preferences, route: String, data: ByteAr
         conn.outputStream.use { it.write(data) }
         when (conn.responseCode) {
             200 -> return read(conn)
+            422 -> throw UserError("O Gemini propôs uma ação inválida. Reformule o pedido.")
             424 -> throw UserError("A Fish Audio recusou o acesso à voz.")
             401 -> throw UserError("Token do Worker recusado.")
             429 -> throw UserError("Limite de consultas atingido. Aguarde um minuto.")

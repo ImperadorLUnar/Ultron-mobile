@@ -1,0 +1,3 @@
+<resources>
+    <string name="assisted_actions">Lê elementos visíveis e executa um pedido confirmado em apps autorizados. Não monitora eventos, não preenche senhas e não confirma pagamentos ou envios por cliques.</string>
+</resources>

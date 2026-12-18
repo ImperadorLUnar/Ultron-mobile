@@ -11,7 +11,7 @@ import kotlin.math.*
 internal const val VOICE_SAMPLE_RATE = 16_000
 
 @SuppressLint("MissingPermission")
-suspend fun record(level: (Float) -> Unit): ShortArray = withContext(Dispatchers.IO) {
+suspend fun record(interrupted: () -> Boolean = { false }, level: (Float) -> Unit): ShortArray = withContext(Dispatchers.IO) {
     val mono = AudioFormat.CHANNEL_IN_MONO
     val encoding = AudioFormat.ENCODING_PCM_16BIT
     val size = AudioRecord.getMinBufferSize(VOICE_SAMPLE_RATE, mono, encoding)
@@ -25,6 +25,8 @@ suspend fun record(level: (Float) -> Unit): ShortArray = withContext(Dispatchers
         recorder.startRecording()
         while (position < pcm.size) {
             ensureActive()
+            if (interrupted() || recorder.activeRecordingConfiguration?.isClientSilenced == true)
+                throw UserError("Microfone ocupado. Aguarde o fim da chamada ou gravação.")
             val count = recorder.read(pcm, position, min(800, pcm.size - position))
             if (count <= 0) throw UserError("Erro ao ler o microfone.")
             val rms = sqrt((position until position + count).sumOf { pcm[it].toDouble() * pcm[it] } / count)
@@ -80,9 +82,12 @@ suspend fun awaitWake(samples: List<FloatArray>, paused: () -> Boolean): Boolean
     var quiet = 0
     var tooLong = false
     try {
+        var blocks = 0
         mic.startRecording()
         while (!paused()) {
             ensureActive()
+            if (blocks++ % 8 == 0 && mic.activeRecordingConfiguration?.isClientSilenced == true)
+                throw UserError("Microfone em uso por outro app.")
             val n = mic.read(block, 0, block.size)
             if (n <= 0) throw UserError("Microfone interrompido.")
             val loud = (0 until n).sumOf { block[it].toDouble()*block[it] } > n * 230.0 * 230

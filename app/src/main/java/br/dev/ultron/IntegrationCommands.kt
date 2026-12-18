@@ -23,7 +23,7 @@ enum class Transport { PAUSE, RESUME, NEXT, PREVIOUS }
 
 private val small = "zero um dois tres quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete dezoito dezenove vinte".split(' ')
 
-private fun number(value: String): Int? {
+internal fun number(value: String): Int? {
     val key = value.trim()
     if (key.matches(Regex("[0-9]{1,2}"))) return key.toInt()
     val first = key.substringBefore(" e ")
@@ -34,11 +34,16 @@ private fun number(value: String): Int? {
         "trinta" -> 30
         "quarenta" -> 40
         "cinquenta" -> 50
+        "sessenta" -> 60
+        "setenta" -> 70
+        "oitenta" -> 80
+        "noventa" -> 90
+        "cem" -> 100
         else -> small.indexOf(first).takeIf { it >= 0 } ?: return null
     }
     if (first == key) return unit
     val last = when (val tail = key.substringAfter(" e ")) { "uma" -> 1; "duas" -> 2; else -> small.indexOf(tail) }
-    return if (unit >= 20 && last in 1..9) unit + last else null
+    return if (unit in 20..90 && last in 1..9) unit + last else null
 }
 
 internal fun clockTime(raw: String): LocalTime? {

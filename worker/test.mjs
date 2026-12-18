@@ -121,3 +121,41 @@ test('voz fixa, segredo separado e áudio sem cache', async t => {
   assert.equal((await speak('Oi')).status, 502)
   assert.equal(db.prepare('SELECT requests FROM quota').get().requests, 2)
 })
+
+test('router offers 8 fixed tools, validates the whole plan and rejects model consent', async t => {
+  const {env} = fixture(t)
+  const post = () => worker.fetch(new Request('https://example.org/v1/route', {
+    method:'POST', headers:{Authorization:'Bearer '+token, 'Content-Type':'application/json'},
+    body:JSON.stringify({provider:'gemini', message:'brilho e bateria'})
+  }), env)
+  let plan = [['set_brightness',{auto_mode:false,level_percent:25}],['get_device_status',{category:'battery'}]]
+  globalThis.fetch.mock.mockImplementation((url, options) => {
+    assert.equal(JSON.parse(options.body).tools.length, 8)
+    return Response.json({choices:[{message:{tool_calls:plan.map(([name,args]) => ({
+      type:'function',function:{name,arguments:JSON.stringify(args)}
+    }))}}]})
+  })
+  assert.deepEqual((await (await post()).json()).calls, plan.map(([name,args]) => ({name,args})))
+  const good = plan[0]
+  for (const bad of [['shell',{}],['get_current_location',{system:true}],
+    ['set_brightness',{auto_mode:false,level_percent:101}], ['set_volume',{stream:'music',delta:1,level_percent:20}],
+    ['send_message',{target_app:'whatsapp',contact_name:'Maria',text:'Oi',confirmed:true}]]) {
+    plan = [good,bad]
+    assert.equal((await post()).status,422)
+  }
+  plan = Array(7).fill(good)
+  assert.equal((await post()).status,422)
+})
+
+test('web answers require public sources', async t => {
+  const {env} = fixture(t)
+  const post = () => worker.fetch(new Request('https://example.org/v1/search', {
+    method:'POST', headers:{Authorization:'Bearer '+token, 'Content-Type':'application/json'},
+    body:JSON.stringify({provider:'gemini', message:'energia solar'})
+  }), env)
+  const candidate = {content:{parts:[{text:'Resumo'}]}}
+  globalThis.fetch.mock.mockImplementation(() => Response.json({candidates:[candidate]}))
+  assert.equal((await post()).status,502)
+  candidate.groundingMetadata = {groundingChunks:[{web:{title:'Fonte',uri:'https://example.org/'}}]}
+  assert.equal((await (await post()).json()).sources[0].title,'Fonte')
+})

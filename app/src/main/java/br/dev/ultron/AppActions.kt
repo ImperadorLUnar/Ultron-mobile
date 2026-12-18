@@ -63,7 +63,7 @@ fun Activity.searchApp(app: Target, query: String): String {
 }
 
 private fun Context.spotifySession(): MediaController? {
-    val reader = ComponentName(this, NotificationReader::class.java)
+    val reader = ComponentName(this, UltronNotificationListenerService::class.java)
     if (!getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(reader))
         return null
     return getSystemService(MediaSessionManager::class.java).getActiveSessions(reader)

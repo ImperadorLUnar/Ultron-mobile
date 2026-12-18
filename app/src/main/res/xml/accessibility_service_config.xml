@@ -1,0 +1,7 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/assisted_actions"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:packageNames="com.whatsapp,com.spotify.music,com.google.android.youtube,org.telegram.messenger"
+    android:notificationTimeout="250"
+    android:canRetrieveWindowContent="true"/>

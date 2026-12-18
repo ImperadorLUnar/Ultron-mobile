@@ -4,6 +4,8 @@ Ultron for mobile. Assistente pessoal em Kotlin e Jetpack Compose para Android 1
 
 ## Instalação pelo celular
 
+Para baixar o APK diretamente, abra [a versão publicada](https://github.com/ImperadorLUnar/Ultron-mobile/releases/latest) e toque em **Ultron-Mobile.apk**. Se preferir baixar o artefato de compilação, siga os passos abaixo.
+
 1. Abra [Actions](https://github.com/ImperadorLUnar/Ultron-mobile/actions/workflows/android.yml) no navegador com sua conta GitHub. Se necessário, use a opção de site para computador.
 2. Abra uma execução verde e, em **Artifacts**, baixe **Ultron-Mobile**. Extraia o ZIP no app Arquivos. O artefato inclui o APK e o arquivo SHA256SUMS e fica disponível por 14 dias.
 3. Abra **Ultron-Mobile.apk**. Se solicitado pelo Android, autorize a instalação para o gerenciador de arquivos de confiança. Revogue a autorização após instalar. Mantenha o Play Protect ligado.
@@ -13,7 +15,36 @@ Para solicitar alterações, use o Codex com este repositório selecionado. Cada
 
 **Assinatura e atualizações.** Sem os segredos de assinatura, cada execução gera uma chave temporária. O Android exige desinstalar a versão anterior para trocar de assinatura e isso apaga os dados locais, incluindo o perfil de voz. Antes de acumular memórias, configure uma chave estável se desejar preservar dados entre compilações. Em **Settings → Secrets and variables → Actions**, guarde o conteúdo em Base64 de um arquivo PKCS12 como `SIGNING_STORE_BASE64` e a senha como `SIGNING_PASSWORD`. Use o alias `ultron` e a mesma senha para a chave e o arquivo. Mantenha uma cópia privada e cifrada. Nunca inclua esses dados em um commit, issue ou mensagem.
 
-## Aplicativos e permissões na versão 0.3.0
+## Central de Acessos do Ultron
+
+Em **Permissões**, escolha os recursos que deseja. O estado é atualizado ao voltar das configurações e enquanto a Central está aberta. **Bloqueado** nos pedidos de execução indica que o Android já recebeu a solicitação e não oferece nova justificativa. Verifique a decisão nas informações do app. Nos acessos especiais o estado fica pendente até o Android liberá-los.
+
+1. Autorize **Microfone** e **Exibir notificações**. Em **Chamar em segundo plano**, grave “Ultron” três vezes, aguarde o cadastro e toque em **Ativar escuta**. Diga a palavra isolada e aguarde o sinal. O APK já contém os modelos. O detector local compara as três amostras por DTW. A transcrição do pedido usa Vosk PT 0.3. Nenhum áudio do microfone vai à nuvem.
+2. Em **Bateria sem restrições**, avalie o consumo antes de conceder a exceção. Na Realme UI, procure o Ultron em **Bateria → Gerenciamento de bateria dos apps** e permita atividade em segundo plano. O sistema pode encerrar o processo. A notificação permite pausar, retomar, ditar agora e desligar. Para adicionar o bloco **Escuta Ultron**, edite os atalhos rápidos do Android. Com o serviço desligado, o bloco abre a Central. Após reiniciar, toque no lembrete para reativar a escuta caso estivesse ligada.
+3. **Modificar configurações** libera brilho. **Localização** aceita acesso aproximado ou preciso apenas durante o uso. Ao confirmar a consulta, o Android pode usar a rede para identificar o bairro. Se não encontrar o nome, o Ultron exibe as coordenadas. O app não envia a localização ao Worker.
+4. **Acessibilidade** e **Ler notificações** são independentes. Se aparecer 'Configuração restrita', vá em Configurações → Apps → Ultron → menu de três pontos (⋮) → Permitir configurações restritas, e depois volte para ativar. Conceda esses acessos somente se confiar na assinatura e precisar dos recursos. Se o sistema não oferecer a opção, respeite o bloqueio.
+
+### Pedidos para experimentar
+
+| Pedido | Comportamento |
+| --- | --- |
+| Baixa o brilho pra 25%, aumenta o volume da mídia e me diz quanto tenho de bateria e RAM | Confira as quatro operações e confirme uma vez. Se alguma falhar, as seguintes param. As já realizadas permanecem. |
+| Brilho automático / Coloca mídia em 40% / Aumenta 2 pontos / Volume de alarme em 35% | O Android define os limites e pode vincular toque e notificações ou bloquear o ajuste no modo Não Perturbe. |
+| Minha localização / RAM / Bateria / Informações do celular | Consulta local. A localização aparece só na janela privada. |
+| Pesquise na web energia solar | Com confirmação, tenta Gemini com Google Search e fontes. Se indisponível, consulta a Wikipédia em português, identificada na resposta. Sem resultado, oferece o navegador. Para manchetes recentes, use o pedido de notícias. |
+| Leia a tela do YouTube / Role para baixo no Spotify / Clique em pesquisar no YouTube | Deixe o app de destino atrás do Ultron, faça o pedido e confirme. Volte ao Ultron para conferir o resultado. A leitura mostra um trecho temporário de até 600 caracteres. Para enviar esse trecho ao Gemini, revise e confirme outra vez. |
+| Telegram para Ana dizendo Cheguei | Tenta localizar um único contato e preparar um rascunho por acessibilidade. Confira e toque em enviar no próprio aplicativo. |
+
+O serviço de acessibilidade atua somente depois de uma confirmação no Ultron desbloqueado. A lista aceita WhatsApp pessoal, Telegram, Spotify e YouTube. Marque os apps que deseja excluir na Central. As ações dependem dos controles que cada versão do app expõe ao Android. O serviço limita as tentativas a 8 por etapa, com prazo total de 8,5 segundos. Recusa janelas inesperadas, campos de senha e indícios de autenticação ou pagamento. Os filtros são conservadores e podem recusar telas normais. Use os comandos apenas em telas sem dados sensíveis. Cliques se limitam a controles de navegação e reprodução. Não há cliques de compra, pagamento, exclusão ou envio.
+
+### Como funcionam as ações
+
+- A interface WakeWordEngine permite substituir o detector. UltronWakeWordService usa serviço de microfone visível com bloqueio parcial de CPU temporizado e renovado durante a escuta. A captura da palavra pausa durante comandos, respostas e chamadas. O Android pode silenciar o microfone em disputa com outro app. O serviço tenta novamente. O boot apenas oferece uma notificação. Não há sobreposição, SMS direto, assistente padrão, localização em segundo plano, acesso root ou hotword privilegiada.
+- ToolRouter resolve os padrões locais primeiro. Com Gemini, outros pedidos de conversa passam pelo Worker em /v1/route com os oito esquemas de ferramentas. O Worker e o Android validam os parâmetros. DeviceActionExecutor registra o tipo e o resultado da ação, sem gravar argumentos no registro. Status, brilho e volume podem ser combinados em até seis operações. As demais ações são individuais. A confirmação vale por até 90 segundos e exige o botão no aparelho. A ferramenta de mensagens jamais aceita confirmação do modelo.
+- A visibilidade de pacotes serve para procurar apps por nome ou apelido e sugerir alternativas. A lista de apps fica no telefone. Para responder pelo WhatsApp, a notificação deve ser única e ter até 15 minutos. Ações de notificação e leitura de tela usam serviços diferentes. Por segurança, confira texto e destino antes de qualquer envio. Evite ditar segredos. Perguntas livres podem ser enviadas ao provedor.
+- Para validar no aparelho, teste “Ultron” com o app aberto, em outro app e com a tela apagada. Peça as horas e verifique se a resposta não reativa o microfone. Pause, retome, faça uma chamada e reinicie. Teste brilho e localização antes e depois das permissões. Confira volume, bateria, RAM e apps abertos. Experimente uma busca e uma resposta a uma notificação de teste. Cancele a primeira tentativa e confira o registro antes de confirmar outra.
+
+## Integrações do Android
 
 Abra **Permissões → Configurar acessos**, marque o que deseja e toque em **Continuar**. O Android controla cada grupo. A leitura de notificações exige uma tela especial do sistema e permite acesso a notificações de todos os apps. Revogue acessos no mesmo painel. A internet já está habilitada no manifesto.
 
@@ -34,18 +65,18 @@ Na tela inicial, **Apps** oferece exemplos editáveis. Toque para preencher o ca
 | Volume 40% / Status da internet / Informações do celular | Ajusta o volume de mídia ou consulta conexão, modelo, Android, armazenamento e RAM. |
 | Configurar internet / Configurar Bluetooth | Abre os controles do sistema para você decidir a mudança. |
 
-Os nomes e números autorizados são cifrados no aparelho e podem ser removidos no painel. O seletor de contatos permite escolher apenas um número. Não é solicitada leitura da lista inteira. Ações reconhecidas de WhatsApp e calendário não vão para a IA. O app não extrai o histórico privado do WhatsApp, não controla telas de terceiros por acessibilidade e não contorna o bloqueio de tela. Em segundo plano, abra o Ultron pela notificação para revisar as ações. O reconhecimento de voz pode errar. Use texto para informações sensíveis.
+Os nomes e números autorizados são cifrados no aparelho e podem ser removidos no painel. O seletor de contatos permite escolher apenas um número. Não é solicitada leitura da lista inteira. Ações reconhecidas de WhatsApp e calendário não vão para a IA. O app não extrai o histórico privado do WhatsApp, não contorna o bloqueio de tela. Em segundo plano, abra o Ultron pela notificação para revisar as ações. O reconhecimento de voz pode errar. Use texto para informações sensíveis.
 
 ## Voz e configuração
 
 - **Ajustes → Gemini** envia a pergunta sem diálogo extra. **Incluir histórico** vale para uma pergunta e começa desligado. As ações sensíveis continuam exigindo confirmação. Revise o destino antes de salvar.
 - Para a [voz Ultron](https://fish.audio/m/63e836cad21d4731967702e410769c6b), crie uma [chave de API](https://fish.audio/app/api-keys/) e adicione `FISH_API_KEY` como **Secret** no Worker. Mantenha o token atual. Ative **Ouvir respostas em pt-BR** e **Voz Ultron • Fish Audio** e toque em **Salvar ajustes**. Volte a Ajustes e toque em **Testar voz salva**. A voz usa `s3-pro-free`, sujeita a disponibilidade e limites. A resposta vai ao serviço em partes de até 1.100 caracteres. O áudio MP3 é reproduzido em memória. Se falhar, o app tenta o sintetizador local. Notificações e detalhes do aparelho usam apenas voz local. Cada parte consome uma consulta da cota do Worker.
 - **Permissões** permite solicitar microfone, câmera para lanterna e notificações individualmente. A leitura de notificações exige acesso especial nas configurações do sistema. Confira o volume de mídia.
-- **Permissões → Gravar Ultron** cadastra três exemplos curtos da palavra isolada. Os padrões acústicos são cifrados no aparelho. Toque em **Ativar escuta** com o app visível. Diga **Ultron**, espere o sinal e fale o pedido. Um serviço de microfone com notificação pode continuar em segundo plano e com a tela apagada. Use **Parar** para desligar. A escuta consome bateria, pode errar e depende das restrições do fabricante. Após parada forçada, encerramento pelo sistema ou reinício, reative manualmente.
+- **Permissões → Gravar Ultron** cadastra três exemplos curtos da palavra isolada. Os padrões acústicos são cifrados no aparelho. Toque em **Ativar escuta** com o app visível. Diga **Ultron**, espere o sinal e fale o pedido. Um serviço de microfone com notificação pode continuar em segundo plano e com a tela apagada. Use **Desligar serviço** para desligar. A escuta consome bateria, pode errar e depende das restrições do fabricante. Após parada forçada, encerramento pelo sistema ou reinício, reative manualmente.
 - A chamada usa comparação temporal de características acústicas (DTW). O perfil opcional **Cadastrar minha voz** verifica o locutor do comando após a chamada. Com perfil ativo, use uma frase completa. No segundo plano, o Gemini direto exige perfil, aparelho desbloqueado e configuração válida. Não inclui histórico. Pedidos que exigem revisão ficam em memória por até um minuto enquanto aguardam abertura do app. Toque na notificação, desbloqueie, revise e envie.
 - **Clima em Recife** consulta Open-Meteo pela cidade brasileira informada, sem GPS. **Notícias sobre tecnologia** busca no Google Notícias até três manchetes publicadas nas últimas 24 horas, com fonte e horário. **Notícias** busca as manchetes gerais. As consultas enviam cidade ou tema às respectivas fontes. Os resultados dependem da rede e da atualização dos serviços. Uso pessoal, conforme [Open-Meteo](https://open-meteo.com/) e [Google Notícias](https://news.google.com/).
 - **Que horas são?**, **Como está a bateria?**, **Espaço livre** e **Acenda a tela** usam APIs locais. Acender a tela depende do suporte do fabricante e mantém o bloqueio. Um aparelho desligado não executa o aplicativo.
-- **Ligue para 11999999999** ou **SMS para 11999999999 dizendo cheguei** preparam o discador ou o app de mensagens. Diga os dígitos separadamente. Confira e conclua a ação no outro app. Não há acesso à agenda nem envio automático.
+- **Ligue para 11999999999** ou **SMS para 11999999999 dizendo cheguei** preparam o discador ou o app de mensagens. Diga os dígitos separadamente. Confira e conclua a ação no outro app. A escolha de um contato não libera a agenda inteira.
 
 ## Uso e limites
 
@@ -85,7 +116,7 @@ O backend vem em arquivos. Para usá-lo, configure pelo painel da Cloudflare no 
 
 Para usar o Gemini, crie a chave no [Google AI Studio](https://aistudio.google.com/apikey), salve-a como **Secret** em **Variables and Secrets** no seu Worker e escolha **Gemini** nos Ajustes do Ultron. No campo **Token do Worker**, use o valor de `APP_TOKEN`.
 
-O Worker aceita somente POST em `/v1/chat` e `/v1/speech` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
+O Worker aceita somente POST em `/v1/chat`, `/v1/route`, `/v1/search` e `/v1/speech` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
 
 ## Privacidade e arquitetura
 
@@ -105,7 +136,8 @@ node worker/test.mjs
 npm ci --prefix worker --ignore-scripts
 node worker/runtime.test.mjs
 bash fetch-model.sh
-bash gradlew testDebugUnitTest lintDebug assembleRelease
+bash gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+bash gradlew --no-daemon assembleRelease assembleReleaseAndroidTest
 bash sign-apk.sh
 ```
 
