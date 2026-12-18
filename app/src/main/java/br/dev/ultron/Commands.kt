@@ -7,6 +7,14 @@ fun normalized(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.
     .replace(Regex("\\p{M}+"), "")
 
 sealed class Command(val label: String) {
+    data class Dial(val number: String) : Command("Preparar ligação")
+    data class Sms(val number: String, val body: String) : Command("Preparar SMS")
+    data class Weather(val city: String) : Command("Consultar Open-Meteo")
+    data class News(val topic: String) : Command("Consultar Google Notícias")
+    data object Battery : Command("Consultar bateria")
+    data object Time : Command("Consultar horário")
+    data object Device : Command("Consultar aparelho")
+    data object ScreenOn : Command("Acender tela")
     data class Open(val name: String) : Command("Abrir aplicativo")
     data class Torch(val on: Boolean) : Command(if (on) "Ligar lanterna" else "Desligar lanterna")
     data class Alarm(val hour: Int, val minute: Int) : Command("Configurar alarme")
@@ -18,15 +26,57 @@ sealed class Command(val label: String) {
     data object Chat : Command("Consultar IA")
 }
 
+private val digits = mapOf("zero" to 0, "um" to 1, "uma" to 1, "dois" to 2, "duas" to 2,
+    "tres" to 3, "quatro" to 4, "cinco" to 5, "seis" to 6, "meia" to 6, "sete" to 7,
+    "oito" to 8, "nove" to 9)
+
+private fun phoneNumber(raw: String): String? {
+    val number = normalized(raw).split(' ').joinToString("") { digits[it]?.toString() ?: it }
+        .replace(Regex("[() -]"), "")
+    return number.takeIf { it.matches(Regex("[+]?[0-9]{3,15}")) }
+}
+
+fun Command.direct(provider: String) = when (this) {
+    Command.Chat -> provider == "gemini"
+    Command.Battery, Command.Time, Command.Device, Command.ScreenOn, is Command.News, is Command.Weather -> true
+    else -> false
+}
+
 fun parseCommand(input: String): Command {
-    val text = input.trim().trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
+    val raw = input.trim().replace(Regex("(?i)^ultron[, ]+"), "")
+    val text = raw.trimEnd('.', '!', '?').replace(Regex("\\s+"), " ")
     val key = normalized(text)
     fun match(pattern: String) = Regex(pattern).matchEntire(key)?.groupValues
     fun payload(prefix: String) = text.split(" ").drop(prefix.trim().count { it == ' ' } + 1).joinToString(" ")
-    match("(abrir|abra) (.+)")?.let { return Command.Open(payload(it[1])) }
     match("(ligar?|ligue|acender?|acenda|desligar?|desligue|apagar?|apague) (?:a )?lanterna")?.let {
         return Command.Torch(it[1].startsWith("li") || it[1].startsWith("ac"))
     }
+    if (match("(?:ligar?|ligue|acenda|acender|ative|ativar) (?:a |o |meu )?(?:tela|celular)") != null) return Command.ScreenOn
+    if (match("(?:(?:que|quais|qual|me diga|ver) )?(?:o |as |sao |a )?(?:horas?|horario|data)(?: sao| e agora| agora| de hoje)?") != null) return Command.Time
+    if (match("(?:(?:quanto|quanta|qual|como|ver|verifique|checar) )?(?:esta |tem |resta |e |de ){0,3}(?:o nivel d[ae] |a |minha )?(?:carga|bateria)(?: do (?:meu )?celular| restante| eu tenho| tenho)?") != null) return Command.Battery
+    if (key in setOf("meu celular", "informacoes do celular", "dados do aparelho", "armazenamento", "espaco livre")) return Command.Device
+    match("(?:ligar?|ligue|telefone|disque|discar)(?: para| pro)? (.+)")?.let {
+        return phoneNumber(it[1])?.let(Command::Dial) ?: Command.Invalid
+    }
+    val sms = Regex("""(?i)^(?:(?:envie|enviar|mande|mandar) (?:uma |um )?)?(?:sms|mensagem) para (.+?)(?: *: *| dizendo | com o texto )(.+)$""").matchEntire(raw)
+    if (sms != null) {
+        val number = phoneNumber(sms.groupValues[1]) ?: return Command.Invalid
+        val body = sms.groupValues[2].trim()
+        return if (body.length in 1..1000) Command.Sms(number, body) else Command.Invalid
+    }
+    if (Regex("^(?:ligar?|ligue|telefone|disque|discar|envie|enviar|mande|mandar|mensagem|sms)\\b").containsMatchIn(key)) return Command.Invalid
+    if (Regex("\\b(sms|mensagem|mensagens|ligacao|discar)\\b").containsMatchIn(key) &&
+        Regex("\\b(envia|envie|enviar|mande|manda|mandar|faca|fazer|discar|para)\\b").containsMatchIn(key))
+        return Command.Invalid
+    match("((?:(?:como esta|qual e|qual|ver|consulte) (?:o )?)?(?:clima|tempo|temperatura|previsao do tempo)(?: agora)? (?:em|de)) (.+)")?.let {
+        val city = payload(it[1])
+        return if (city.length in 2..80 && city.matches(Regex("[\\p{L} '-]+"))) Command.Weather(city) else Command.Invalid
+    }
+    if (key in setOf("clima","tempo","temperatura","previsao do tempo")) return Command.Invalid
+    match("((?:(?:ver|pesquise|pesquisar|leia|me diga|quais sao) )?(?:as )?(?:ultimas |principais )?noticias(?: de hoje| agora)?)(?: (?:sobre|de|do|da) (.+))?")?.let {
+        return if (it[2].length <= 100) Command.News(it[2]) else Command.Invalid
+    }
+    match("(abrir|abra)(?: o| a)? (.+)")?.let { return Command.Open(text.takeLast(it[2].length)) }
     match("(?:(?:criar?|definir|crie) (?:um )?)?alarme (?:as |para )?(\\d{1,2})(?:[:h ](\\d{2}))?(?: horas?)?")?.let {
         val h = it[1].toInt()
         val m = it[2].toIntOrNull() ?: 0
@@ -38,7 +88,7 @@ fun parseCommand(input: String): Command {
     }
     match("(memorize|memorizar|guarde que) (.+)")?.let { return Command.Remember(payload(it[1])) }
     if (key in setOf("memorias", "minhas memorias", "ver memorias")) return Command.Recall
-    if (match("(?:ler |leia )?(?:as |minhas )?notificacoes") != null) return Command.Notifications
+    if (match("(?:ler |leia )?(?:as )?(?:minhas )?notificacoes") != null) return Command.Notifications
     return if (key.isBlank() || Regex("^(abrir|abra|alarme|memorize|memorizar|guarde|lembrete|me lembre|lembre-me)\\b|\\b(lanterna|notificacoes|alarme)\\b")
             .containsMatchIn(key)) Command.Invalid else Command.Chat
 }

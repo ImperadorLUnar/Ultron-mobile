@@ -7,11 +7,22 @@ Ultron for mobile. Assistente pessoal em Kotlin e Jetpack Compose para Android 1
 1. Abra [Actions](https://github.com/ImperadorLUnar/Ultron-mobile/actions/workflows/android.yml) no navegador com sua conta GitHub. Se necessário, use a opção de site para computador.
 2. Abra uma execução verde e, em **Artifacts**, baixe **Ultron-Mobile**. Extraia o ZIP no app Arquivos. O artefato inclui o APK e o arquivo SHA256SUMS e fica disponível por 14 dias.
 3. Abra **Ultron-Mobile.apk**. Se solicitado pelo Android, autorize a instalação para o gerenciador de arquivos de confiança. Revogue a autorização após instalar. Mantenha o Play Protect ligado.
-4. Experimente **Ligar a lanterna**, toque em **Revisar** e confirme. A autorização da câmera permite controlar o flash. A câmera não captura imagens.
+4. Experimente **Ligar a lanterna**, toque em **Enviar** e confirme. A autorização da câmera permite controlar o flash. A câmera não captura imagens.
 
 Para solicitar alterações, use o Codex com este repositório selecionado. Cada envio para `main` aciona o [workflow](.github/workflows/android.yml). Para recompilar sem mudar o projeto, use **Run workflow**. O workflow não publica o Worker.
 
 **Assinatura e atualizações.** Sem os segredos de assinatura, cada execução gera uma chave temporária. O Android exige desinstalar a versão anterior para trocar de assinatura e isso apaga os dados locais, incluindo o perfil de voz. Antes de acumular memórias, configure uma chave estável se desejar preservar dados entre compilações. Em **Settings → Secrets and variables → Actions**, guarde o conteúdo em Base64 de um arquivo PKCS12 como `SIGNING_STORE_BASE64` e a senha como `SIGNING_PASSWORD`. Use o alias `ultron` e a mesma senha para a chave e o arquivo. Mantenha uma cópia privada e cifrada. Nunca inclua esses dados em um commit, issue ou mensagem.
+
+## Novidades da versão 0.2.0
+
+- **Ajustes → Gemini** envia a pergunta sem diálogo extra. **Incluir histórico** vale para uma pergunta e começa desligado. As ações sensíveis continuam exigindo confirmação. Revise o destino antes de salvar.
+- Para a [voz Ultron](https://fish.audio/m/63e836cad21d4731967702e410769c6b), crie uma [chave de API](https://fish.audio/app/api-keys/) e adicione `FISH_API_KEY` como **Secret** no Worker. Mantenha o token atual. Ative **Ouvir respostas em pt-BR** e **Voz Ultron • Fish Audio** e toque em **Salvar ajustes**. Volte a Ajustes e toque em **Testar voz salva**. A voz usa `s3-pro-free`, sujeita a disponibilidade e limites. A resposta vai ao serviço em partes de até 1.100 caracteres. O áudio MP3 é reproduzido em memória. Se falhar, o app tenta o sintetizador local. Notificações e detalhes do aparelho usam apenas voz local. Cada parte consome uma consulta da cota do Worker.
+- **Permissões** permite solicitar microfone, câmera para lanterna e notificações individualmente. A leitura de notificações exige acesso especial nas configurações do sistema. Confira o volume de mídia.
+- **Permissões → Gravar Ultron** cadastra três exemplos curtos da palavra isolada. Os padrões acústicos são cifrados no aparelho. Toque em **Ativar escuta** com o app visível. Diga **Ultron**, espere o sinal e fale o pedido. Um serviço de microfone com notificação pode continuar em segundo plano e com a tela apagada. Use **Parar** para desligar. A escuta consome bateria, pode errar e depende das restrições do fabricante. Após parada forçada, encerramento pelo sistema ou reinício, reative manualmente.
+- A chamada usa comparação temporal de características acústicas (DTW). O perfil opcional **Cadastrar minha voz** verifica o locutor do comando após a chamada. Com perfil ativo, use uma frase completa. No segundo plano, o Gemini direto exige perfil, aparelho desbloqueado e configuração válida. Não inclui histórico. Pedidos que exigem revisão ficam em memória por até um minuto enquanto aguardam abertura do app. Toque na notificação, desbloqueie, revise e envie.
+- **Clima em Recife** consulta Open-Meteo pela cidade brasileira informada, sem GPS. **Notícias sobre tecnologia** busca no Google Notícias até três manchetes publicadas nas últimas 24 horas, com fonte e horário. **Notícias** busca as manchetes gerais. As consultas enviam cidade ou tema às respectivas fontes. Os resultados dependem da rede e da atualização dos serviços. Uso pessoal, conforme [Open-Meteo](https://open-meteo.com/) e [Google Notícias](https://news.google.com/).
+- **Que horas são?**, **Como está a bateria?**, **Espaço livre** e **Acenda a tela** usam APIs locais. Acender a tela depende do suporte do fabricante e mantém o bloqueio. Um aparelho desligado não executa o aplicativo.
+- **Ligue para 11999999999** ou **SMS para 11999999999 dizendo cheguei** preparam o discador ou o app de mensagens. Diga os dígitos separadamente. Confira e conclua a ação no outro app. Não há acesso à agenda nem envio automático.
 
 ## Uso e limites
 
@@ -23,15 +34,15 @@ Para solicitar alterações, use o Codex com este repositório selecionado. Cada
 | Lembrete em 15 min beber água | Agenda uma notificação por WorkManager. O Android pode atrasá-la. Aceita de 1 minuto a 30 dias. |
 | Ler notificações | Abre o acesso especial se faltar autorização. Repita o pedido após conceder. Exibe até oito notificações ativas elegíveis. |
 | Memorize prefiro café sem açúcar | Guarda a anotação até a exclusão dos dados. Em **Memórias**, use **Usar no rascunho** para incluir uma nota em uma nova pergunta. |
-| Falar | Grava após o toque por até 15 segundos. Uma pausa encerra a captura. Confira a transcrição antes de confirmar. |
-| Ajustes → Personalidade | Define o estilo enviado em consultas à IA. A opção de fala usa uma voz local pt-BR. |
+| Falar | Grava após o toque por até 15 segundos. Uma pausa encerra a captura. O Gemini envia a transcrição diretamente. Ações sensíveis abrem uma revisão. |
+| Ajustes → Personalidade | Define o estilo enviado em consultas à IA. Ative a voz local pt-BR ou a voz do Ultron via Fish Audio. |
 | Registro | Exibe as últimas 100 ações, cancelamentos e falhas. O registro omite o conteúdo dos pedidos. |
 
-O Ultron transcreve localmente com o Vosk e inclui o modelo de português no APK. Na primeira transcrição, o app extrai cerca de 54 MB de arquivos do modelo para seu armazenamento privado. A opção de ouvir respostas usa a voz pt-BR instalada no Android. O microfone só é ativado ao tocar em **Falar** ou ao gravar uma amostra de voz.
+O Ultron transcreve localmente com o Vosk e inclui o modelo de português no APK. Na primeira transcrição, o app extrai cerca de 54 MB de arquivos do modelo para seu armazenamento privado. A voz local depende de um pacote de voz offline pt-BR instalado no Android. O microfone funciona durante gravações e enquanto a escuta opcional estiver ativa.
 
 Em **Ajustes → Cadastrar minha voz**, grave três frases em ambiente silencioso. O WeSpeaker calcula vetores de 256 dimensões localmente. As amostras precisam ser consistentes. A verificação usa similaridade de cosseno com limiar inicial 0,40. Esse valor não foi calibrado para um usuário específico. Quando há cadastro, uma amostra insuficiente ou rejeitada interrompe o pedido de voz. O perfil é opcional e não substitui a autenticação do Android. Há risco de rejeição, imitação e reprodução de gravações. Quem tem acesso ao aparelho desbloqueado ainda pode digitar e alterar ajustes.
 
-O Android pode restringir o acesso a notificações de APKs instalados fora da loja e ocultar conteúdo sensível. O app respeita a decisão do sistema. A leitura só ocorre após o pedido confirmado. O texto fica em uma janela temporária, sem envio à IA, gravação em Room ou leitura em voz alta.
+O Android pode restringir o acesso a notificações de APKs instalados fora da loja e ocultar conteúdo sensível. O app respeita a decisão do sistema. A leitura só ocorre após o pedido confirmado. O texto fica em uma janela temporária. **Ouvir localmente** usa apenas o sintetizador offline. Nunca enviamos as notificações ao Gemini, à Fish Audio ou ao histórico.
 
 ## Ativar a IA quando quiser
 
@@ -41,7 +52,7 @@ O backend vem em arquivos. Para usá-lo, configure pelo painel da Cloudflare no 
 2. Em **Workers & Pages**, crie um Worker em formato de módulo. Copie [index.mjs](worker/index.mjs) para o editor do Worker. Configure um vínculo **D1 database** chamado `DB` apontando para o banco criado.
 3. Em **Settings → Variables and Secrets**, configure como segredos `APP_TOKEN` e pelo menos uma das chaves abaixo. Gere um token aleatório exclusivo, por exemplo 64 caracteres hexadecimais em seu gerenciador de senhas. Não use uma chave do provedor como token.
 4. Publique o Worker. No Ultron, abra **Ajustes**, informe a origem HTTPS do Worker, sem caminho ou parâmetros, e o mesmo `APP_TOKEN`. Escolha o provedor e salve. Ao mudar a origem o campo do token é limpo.
-5. Envie uma pergunta e confira o destino na confirmação. Uma consulta pode gerar cobrança pelo provedor. Se o token for exposto, substitua-o na Cloudflare e no app.
+5. Confira o destino ao salvar. Com Gemini, **Enviar** ou **Falar** inicia a consulta sem confirmação adicional. Uma consulta pode gerar cobrança pelo provedor. Se o token for exposto, substitua-o na Cloudflare e no app.
 
 | Provedor | Segredo no Worker | Modelo padrão | Variável opcional |
 | --- | --- | --- | --- |
@@ -51,13 +62,13 @@ O backend vem em arquivos. Para usá-lo, configure pelo painel da Cloudflare no 
 
 Para usar o Gemini, crie a chave no [Google AI Studio](https://aistudio.google.com/apikey), salve-a como **Secret** em **Variables and Secrets** no seu Worker e escolha **Gemini** nos Ajustes do Ultron. No campo **Token do Worker**, use o valor de `APP_TOKEN`.
 
-O Worker aceita somente POST em `/v1/chat` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
+O Worker aceita somente POST em `/v1/chat` e `/v1/speech` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
 
 ## Privacidade e arquitetura
 
 - O [interpretador](app/src/main/java/br/dev/ultron/Commands.kt) classifica exclusivamente o pedido do usuário. [Ferramentas Android](app/src/main/java/br/dev/ultron/AndroidTools.kt) usam APIs do sistema e confirmação. Para ampliar o conjunto de ações, adicione um tipo de comando, o reconhecimento local, a permissão, a confirmação e testes. Respostas da IA nunca são reinterpretadas como comandos.
 - A [persistência](app/src/main/java/br/dev/ultron/Store.kt) usa AES-GCM com Android Keystore para o conteúdo das conversas, notas, registros, token, perfil vocal e lembretes. Room mantém tipos e horários em claro. Backup e transferência de dados do app são desativados. Apagar conversas e memórias preserva ajustes, registro, perfil e lembretes já agendados.
-- O chat envia ao Worker e ao provedor o texto confirmado e o estilo de resposta. A opção de contexto inclui até seis mensagens anteriores, inclusive de outro provedor se você tiver alternado. Áudio, perfil vocal, registro e lista de apps permanecem locais. O serviço remoto recebe metadados normais da conexão. Consulte as políticas de retenção dos provedores.
+- O chat envia ao Worker e ao provedor a pergunta e o estilo de resposta. A opção de contexto inclui até seis mensagens anteriores, inclusive de outro provedor se você tiver alternado. Áudio, perfil vocal, registro e lista de apps permanecem locais. O serviço remoto recebe metadados normais da conexão. Consulte as políticas de retenção dos provedores.
 - Os provedores compatíveis com Chat Completions são registrados em `providers` no Worker. Cada entrada fixa destino, segredo e modelo. Para incluir um provedor, adicione a opção correspondente na tela de ajustes e teste o roteamento.
 
 ## Verificações automatizadas
@@ -74,6 +85,8 @@ bash fetch-model.sh
 bash gradlew testDebugUnitTest lintDebug assembleRelease
 bash sign-apk.sh
 ```
+
+As amostras de teste `wake*.pcm` foram sintetizadas com Piper pt-BR Faber, 16 kHz mono. Elas cobrem a palavra, pronúncias próximas e exemplos negativos. Não medem a precisão na voz do proprietário.
 
 Microfone, precisão do reconhecimento, flash, Relógio, notificações, atrasos de bateria e credenciais reais de IA exigem testes no dispositivo e nas contas do proprietário.
 

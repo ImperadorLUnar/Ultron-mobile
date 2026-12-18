@@ -91,3 +91,33 @@ test('falhas do D1, configuração ou provedor não vazam detalhes', async t => 
   delete env.DB
   assert.equal((await send({...base, provider:'openrouter'})).status, 503)
 })
+
+test('voz fixa, segredo separado e áudio sem cache', async t => {
+  const {env, db, calls} = fixture(t)
+  const speak = (text, key = token) => worker.fetch(new Request('https://example.org/v1/speech', {
+    method: 'POST', headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'},
+    body: JSON.stringify({ text, reference_id: 'override', context: ['private'] })
+  }), env)
+  assert.equal((await speak('Olá','bad')).status, 401)
+  assert.equal((await speak('Olá')).status, 503)
+  env.FISH_API_KEY = 'test-fish'
+  for (const text of ['', null, 'a'.repeat(1201)]) assert.equal((await speak(text)).status, 400)
+  assert.equal(calls.length, 0)
+  globalThis.fetch.mock.mockImplementation((url, opts) => {
+    calls.push([url, opts])
+    return new Response('mp3', { headers: { 'Content-Type': 'audio/mpeg' } })
+  })
+  const audio = await speak('Olá')
+  assert.equal(audio.headers.get('Cache-Control'), 'no-store')
+  assert.equal(await audio.text(), 'mp3')
+  const [[url, opts]] = calls
+  assert.equal(url, 'https://api.fish.audio/v1/tts')
+  assert.equal(opts.headers.Authorization, 'Bearer test-fish')
+  assert.equal(opts.headers.model, 's3-pro-free')
+  assert.deepEqual(JSON.parse(opts.body), {
+    text: 'Olá', reference_id: '63e836cad21d4731967702e410769c6b', format: 'mp3'
+  })
+  globalThis.fetch.mock.mockImplementation(() => Response.json({private:true}))
+  assert.equal((await speak('Oi')).status, 502)
+  assert.equal(db.prepare('SELECT requests FROM quota').get().requests, 2)
+})

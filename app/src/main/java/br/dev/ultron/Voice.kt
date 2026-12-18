@@ -65,3 +65,41 @@ fun embedding(context: Context, audio: ShortArray): FloatArray {
         }
     }
 }
+
+// Detect a short, isolated call. Only keep the current utterance in RAM.
+@SuppressLint("MissingPermission")
+suspend fun awaitWake(samples: List<FloatArray>, paused: () -> Boolean): Boolean = withContext(Dispatchers.IO) {
+    val mono = AudioFormat.CHANNEL_IN_MONO
+    val encoding = AudioFormat.ENCODING_PCM_16BIT
+    val size = AudioRecord.getMinBufferSize(VOICE_SAMPLE_RATE, mono, encoding)
+    if (size < 1) throw UserError("Microfone indisponível.")
+    val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, VOICE_SAMPLE_RATE, mono, encoding, max(size, 16000))
+    val block = ShortArray(320)
+    val buffer = ShortArray(32000)
+    var used = 0
+    var quiet = 0
+    var tooLong = false
+    try {
+        mic.startRecording()
+        while (!paused()) {
+            ensureActive()
+            val n = mic.read(block, 0, block.size)
+            if (n <= 0) throw UserError("Microfone interrompido.")
+            val loud = (0 until n).sumOf { block[it].toDouble()*block[it] } > n * 230.0 * 230
+            if (!loud && used == 0) continue
+            quiet = if (loud) 0 else quiet + n
+            if (used+n <= buffer.size) {
+                block.copyInto(buffer, used, 0, n)
+                used += n
+            } else tooLong = true
+            if (quiet >= 4800) {
+                val candidate = if (tooLong) null else WakeWord.signature(buffer)
+                if (candidate != null && WakeWord.matches(samples, candidate)) return@withContext true
+                buffer.fill(0)
+                used = 0
+                tooLong = false
+            }
+        }
+        false
+    } finally { mic.release(); buffer.fill(0); block.fill(0) }
+}

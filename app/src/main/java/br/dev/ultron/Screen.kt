@@ -1,5 +1,12 @@
 package br.dev.ultron
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -71,10 +78,13 @@ fun UltronScreen(app: MainActivity) = with(app) {
     MaterialTheme(colorScheme = darkColorScheme(primary = mint, onPrimary = bg,
         background = bg, surface = panel, surfaceContainerHigh = panel, onSurface = Color.White)) {
         val idle = status.isEmpty()
+        val listening by WakeService.state.collectAsStateWithLifecycle()
+        LaunchedEffect(listening, draft.isEmpty()) { checkReview() }
         fun go(destination: Page) {
             if (idle) {
                 notice = ""
                 if (page == Page.VOICE) samples.clear()
+                if (page == Page.ACCESS) wakeSamples.clear()
                 page = destination
             }
         }
@@ -92,6 +102,7 @@ fun UltronScreen(app: MainActivity) = with(app) {
                 if (notice.isNotEmpty()) Text(notice, color = Color(0xFFFFCC93), fontSize = 14.sp,
                     modifier = Modifier.padding(bottom = 8.dp))
                 when (page) {
+                    Page.ACCESS -> Access(app, listening)
                     Page.SETTINGS -> Settings(app)
                     Page.VOICE -> VoiceSetup(app)
                     else -> {
@@ -141,6 +152,15 @@ fun UltronScreen(app: MainActivity) = with(app) {
                             }
                         }
                         if (chat) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton({ go(Page.ACCESS) }, enabled = idle) { Text("Permissões") }
+                                Spacer(Modifier.weight(1f))
+                                if (config.provider == "gemini" && config.origin.isNotEmpty()) {
+                                    Checkbox(nextHistory, { nextHistory = it }, enabled = idle)
+                                    Text("Incluir histórico", fontSize = 13.sp)
+                                }
+                            }
+                            if (listening.isNotEmpty()) Text(listening, color = mint, fontSize = 13.sp)
                             OutlinedTextField(draft, { draft = it.take(3000) }, Modifier.fillMaxWidth(), enabled = idle,
                                 placeholder = { Text("Mensagem ou comando") }, maxLines = 3, shape = RoundedCornerShape(18.dp))
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -148,7 +168,7 @@ fun UltronScreen(app: MainActivity) = with(app) {
                                     Text(if (speaking) "Parar" else "Falar")
                                 }
                                 TextButton({ go(Page.MEMORY) }, enabled = idle) { Text("Memórias") }
-                                Button({ review() }, enabled = idle && draft.isNotBlank()) { Text("Revisar") }
+                                Button({ review() }, enabled = idle && draft.isNotBlank()) { Text("Enviar") }
                             }
                         }
                     }
@@ -173,9 +193,10 @@ fun UltronScreen(app: MainActivity) = with(app) {
                 confirmButton = { Button({ pending = null; action.perform(includeHistory) }) { Text("Confirmar") } },
                 dismissButton = { TextButton({ cancel() }) { Text("Cancelar") } })
         }
-        if (sensitive.isNotBlank()) AlertDialog(onDismissRequest = { sensitive = "" },
+        if (sensitive.isNotBlank()) AlertDialog(onDismissRequest = { stopSpeech(); sensitive = "" },
             title = { Text("Notificações") }, text = { Text(sensitive, Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton({ sensitive = "" }) { Text("Fechar") } })
+            dismissButton = { TextButton({ if (speaking) stopSpeech() else say(sensitive, localOnly = true) }) { Text(if (speaking) "Parar" else "Ouvir localmente") } },
+            confirmButton = { TextButton({ stopSpeech(); sensitive = "" }) { Text("Fechar") } })
     }
 }
 
@@ -199,7 +220,7 @@ private fun Settings(app: MainActivity) = with(app) {
             }
         }
         if (p.provider == "gemini") {
-            Text("No painel da Cloudflare, salve a chave do Google AI Studio como segredo GEMINI_API_KEY.", color = dim)
+            Text("GEMINI_API_KEY no Worker. Perguntas são enviadas direto. Histórico inclui até 6 mensagens.", color = dim)
         }
         OutlinedTextField(p.personality, { p = p.copy(personality = it.take(500)) }, Modifier.fillMaxWidth(),
             label = { Text("Personalidade da IA") }, maxLines = 5)
@@ -208,6 +229,16 @@ private fun Settings(app: MainActivity) = with(app) {
             Switch(p.speak, { p = p.copy(speak = it) })
         }
         Button({ configure(p) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Salvar ajustes") }
+        if (p.speak) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Voz Ultron • Fish Audio", Modifier.weight(1f))
+                Switch(p.fish, { p = p.copy(fish = it) })
+            }
+            Text("Ative para enviar respostas à Fish Audio pelo Worker com FISH_API_KEY. Sem acesso, tentarei a voz local. Salve acima.", color = dim)
+            OutlinedButton({ say("Olá. Ultron pronto para receber seus comandos.") }, enabled = idle && p == config) {
+                Text("Testar voz salva")
+            }
+        }
         HorizontalDivider()
         OutlinedButton({ notice = ""; page = Page.VOICE }, enabled = idle) {
             Text(if (enrolled) "Voz do proprietário • ativa" else "Cadastrar minha voz")
@@ -237,5 +268,58 @@ private fun VoiceSetup(app: MainActivity) = with(app) {
                 Text(status.ifBlank { "Gravar amostra " + (samples.size+1) + " de 3" })
             }
         }
+    }
+}
+
+@Composable
+private fun Access(app: MainActivity, listening: String) = with(app) {
+    val idle = status.isEmpty()
+    val running = listening.isNotEmpty()
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Permissões", fontSize = 26.sp)
+        Text("Ative apenas o que quiser usar. O Android controla cada acesso.", color = dim)
+        key(accessRevision) {
+            for ((name, label) in listOf(
+                Manifest.permission.RECORD_AUDIO to "Microfone",
+                Manifest.permission.POST_NOTIFICATIONS to "Exibir notificações",
+                Manifest.permission.CAMERA to "Câmera para lanterna"
+            )) {
+                val active = checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
+                OutlinedButton({ access(name) }, enabled = idle && !active, modifier = Modifier.fillMaxWidth()) {
+                    Text(label + if (active) " • autorizado" else " • ativar")
+                }
+            }
+            val canRead = getSystemService(NotificationManager::class.java)
+                .isNotificationListenerAccessGranted(ComponentName(app, NotificationReader::class.java))
+            OutlinedButton({ openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                enabled = idle, modifier = Modifier.fillMaxWidth()) {
+                Text("Ler notificações" + if (canRead) " • autorizado" else " • configurar")
+            }
+        }
+        TextButton({ openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }) {
+            Text("Gerenciar acessos no Android")
+        }
+        HorizontalDivider()
+        Text("Chamar em segundo plano", color = mint, fontSize = 20.sp)
+        Text("Grave apenas “Ultron” três vezes, no mesmo tom. Inicie a escuta, diga Ultron, faça uma pausa e aguarde o sinal antes do pedido.", color = dim)
+        Text("O microfone permanece ativo com notificação e consome bateria. Pode haver ativações por engano. Pare pela notificação. Após reiniciar ou forçar parada, ative aqui novamente.", color = dim)
+        Text("Hora, bateria e tela funcionam bloqueadas. Cidade e assunto vão aos serviços de clima e notícias. Gemini direto em segundo plano exige voz cadastrada e tela desbloqueada. Outros pedidos ficam para revisão por 60 segundos.", color = dim)
+        if (!wakeReady) {
+            Button({ trainWake() }, enabled = idle && !running) {
+                Text(status.ifEmpty { "Gravar Ultron • ${wakeSamples.size + 1} de 3" })
+            }
+        } else {
+            if (running) Text(listening, color = mint)
+            Button({ wakeToggle() }, enabled = idle) { Text(if (running) "Parar escuta" else "Ativar escuta") }
+            if (!running) TextButton({ eraseWake() }, enabled = idle) { Text("Apagar amostras de Ultron") }
+        }
+        OutlinedButton({ page = Page.VOICE }, enabled = idle && !running) {
+            Text(if (enrolled) "Voz do proprietário • ativa" else "Cadastrar minha voz")
+        }
+        HorizontalDivider()
+        Text("Comandos", color = mint)
+        Text("Que horas são?\nComo está a bateria?\nAcenda a tela\nEspaço livre\nClima em Salvador\nNotícias sobre tecnologia\nAbra Calculadora\nLeia minhas notificações\nLigue para 11999999999\nSMS para 11999999999 dizendo cheguei", color = dim)
+        Text("Diga o número dígito por dígito. Confirme no telefone ou no app de SMS. Abrir apps e consultar bateria não exigem acesso especial. Clima por cidade brasileira via Open-Meteo. Manchetes via Google Notícias.", color = dim)
+        Spacer(Modifier.height(12.dp))
     }
 }

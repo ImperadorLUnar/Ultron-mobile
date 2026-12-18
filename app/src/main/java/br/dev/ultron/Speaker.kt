@@ -47,7 +47,7 @@ object Speaker {
     }
 
     fun features(pcm: ShortArray): FloatArray {
-        require(pcm.size >= 16000)
+        require(pcm.size >= 400)
         val frames = 1 + (pcm.size - 400) / 160
         val raw = DoubleArray(frames * 80)
         val mean = DoubleArray(80)

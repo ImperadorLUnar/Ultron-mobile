@@ -4,8 +4,7 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
+import android.content.Intent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,9 +15,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import java.util.Locale
+import kotlinx.coroutines.sync.withLock
 
-enum class Page { CHAT, SETTINGS, AUDIT, MEMORY, VOICE }
+enum class Page { CHAT, SETTINGS, AUDIT, MEMORY, VOICE, ACCESS }
 data class Confirmation(val title: String, val detail: String, val perform: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
@@ -36,12 +35,16 @@ class MainActivity : ComponentActivity() {
     var enrolled by mutableStateOf(false)
 
     private var micJob: Job? = null
-    private var tts: TextToSpeech? = null
-    private var voiceReady = false
+    private var narration: Job? = null
+    var wakeReady by mutableStateOf(false)
+    val wakeSamples = mutableStateListOf<FloatArray>()
+    var accessRevision by mutableIntStateOf(0)
+    var nextHistory by mutableStateOf(false)
     private var afterGrant: (() -> Unit)? = null
     private val request = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val action = afterGrant
         afterGrant = null
+        accessRevision++
         if (granted) action?.invoke() else {
             notice = "Permissão negada. Ação cancelada."
             audit("Permissão negada")
@@ -55,21 +58,79 @@ class MainActivity : ComponentActivity() {
         enrolled = store.enrolled()
         runTask("Carregando") { config = withContext(Dispatchers.IO) { store.settings() } }
         setContent { UltronScreen(this) }
-        tts = TextToSpeech(this) { result ->
-            if (result == TextToSpeech.SUCCESS) {
-                val voice = tts?.voices?.firstOrNull {
-                    it.locale == Locale.forLanguageTag("pt-BR") && !it.isNetworkConnectionRequired &&
-                        !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-                }
-                voiceReady = voice != null && tts?.setVoice(voice) == TextToSpeech.SUCCESS
+        wakeReady = store.wakeReady()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        accessRevision++
+        lifecycleScope.launch {
+            yield()
+            checkReview()
+        }
+    }
+
+    fun checkReview() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || status.isNotEmpty() ||
+            pending != null || getSystemService(KeyguardManager::class.java).isDeviceLocked) return
+        val request = WakeService.awaiting ?: return
+        if (draft.isNotBlank()) { notice = "Há um pedido de voz. Limpe o rascunho para revisar."; return }
+        WakeService.awaiting = null
+        page = Page.CHAT
+        draft = request
+        notice = "Confira a transcrição e toque em Enviar."
+    }
+
+    fun access(name: String) = permission(name) { notice = "Permissão ativa."; audit("Permissão ativa • " + name.substringAfterLast('.')) }
+    fun openSettings(intent: Intent) {
+        runCatching { startActivity(intent) }.onFailure { notice = "Abra as configurações do Android para conceder o acesso." }
+    }
+
+    fun wakeToggle() {
+        if (WakeService.state.value.isNotEmpty()) {
+            stopService(Intent(this, WakeService::class.java))
+            audit("Parada da escuta solicitada")
+            return
+        }
+        if (!wakeReady) { notice = "Grave a palavra Ultron três vezes."; return }
+        permission(Manifest.permission.RECORD_AUDIO) {
+            permission(Manifest.permission.POST_NOTIFICATIONS) {
+                runCatching { startForegroundService(Intent(this, WakeService::class.java)) }
+                    .onFailure { notice = "O Android bloqueou a escuta. Confira as permissões." }
             }
         }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) { speaking = true }
-            override fun onDone(id: String?) { speaking = false }
-            @Deprecated("Android callback")
-            override fun onError(id: String?) { speaking = false; notice = "Não consegui reproduzir o áudio." }
-        })
+    }
+
+    fun trainWake() {
+        stopSpeech()
+        permission(Manifest.permission.RECORD_AUDIO) {
+            micJob = runTask("Diga Ultron uma vez") {
+                val pcm = WakeService.microphone.withLock { record { amplitude = it } }
+                val sample = try { withContext(Dispatchers.Default) { WakeWord.signature(pcm) } }
+                    finally { pcm.fill(0) }
+                if (sample == null) throw UserError("Diga somente Ultron, sem ruído ao redor.")
+                if (wakeSamples.size < 2) wakeSamples.add(sample)
+                else {
+                    val all = wakeSamples.toList() + listOf(sample)
+                    wakeSamples.clear()
+                    if (!all.all { WakeWord.matches(all, it) }) throw UserError("Amostras diferentes. Repita no mesmo tom.")
+                    withContext(Dispatchers.IO) { store.saveWake(all) }
+                    wakeReady = true
+                    audit("Palavra de ativação cadastrada")
+                }
+            }
+        }
+    }
+
+    fun eraseWake() {
+        pending = Confirmation("Excluir chamada de voz?", "Será preciso gravar Ultron novamente.") {
+            runTask("Excluir chamada") {
+                withContext(Dispatchers.IO) { store.saveWake(emptyList()) }
+                wakeReady = false
+                wakeSamples.clear()
+                audit("Palavra de ativação excluída")
+            }
+        }
     }
 
     fun entries(page: Page): Flow<List<Entry>> {
@@ -82,16 +143,29 @@ class MainActivity : ComponentActivity() {
             .catch { notice = "Não foi possível abrir os dados locais." }.flowOn(Dispatchers.IO)
     }
 
-    fun stopSpeech() { tts?.stop(); speaking = false }
+    fun stopSpeech() {
+        narration?.cancel()
+        narration = null
+        speaking = false
+        WakeService.reading = false
+    }
 
-    fun say(text: String) {
+    fun say(text: String, localOnly: Boolean = false) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        if (!voiceReady) { notice = "Instale uma voz local pt-BR para ouvir respostas."; return }
         stopSpeech()
-        text.chunked(TextToSpeech.getMaxSpeechInputLength()).forEachIndexed { index, part ->
-            if (tts?.speak(part, TextToSpeech.QUEUE_ADD, null, "fala-" + index) != TextToSpeech.SUCCESS)
-                notice = "Falha na síntese de voz."
+        speaking = true
+        WakeService.reading = true
+        narration = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                narrate(if (localOnly) config.copy(fish = false) else config, text) {
+                    notice = it
+                    audit("Voz • $it")
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { notice = if (e is UserError) e.message.orEmpty() else "Falha na voz." }
+            finally { if (narration == coroutineContext[Job]) { speaking = false; WakeService.reading = false } }
         }
+        narration?.start()
     }
 
     override fun onStop() {
@@ -100,8 +174,6 @@ class MainActivity : ComponentActivity() {
         stopSpeech()
         super.onStop()
     }
-
-    override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
 
     fun audit(message: String) {
         lifecycleScope.launch(Dispatchers.IO) {
@@ -116,6 +188,7 @@ class MainActivity : ComponentActivity() {
 
     private fun runTask(label: String, block: suspend () -> Unit): Job = lifecycleScope.launch {
         notice = ""
+        WakeService.paused = true
         status = label
         try {
             block()
@@ -123,12 +196,12 @@ class MainActivity : ComponentActivity() {
             throw e
         } catch (e: Exception) {
             notice = if (e is UserError) e.message.orEmpty() else "Falha em “$label”. Confira a conexão, permissões e serviços."
-            if (label == Command.Chat.label && e is UserError) {
+            if (e is UserError) {
                 audit("$label • falha • $notice")
             } else {
                 audit("$label • falha")
             }
-        } finally { status = "" }
+        } finally { status = ""; WakeService.paused = false; checkReview() }
     }
 
     fun configure(p: Preferences) {
@@ -137,10 +210,15 @@ class MainActivity : ComponentActivity() {
             notice = "Use uma origem HTTPS e token de 32 a 512 caracteres sem espaços."
             return
         }
-        pending = Confirmation("Salvar configurações?", p.origin.ifEmpty { "Modo local" }) {
+        if (p.fish && p.origin.isEmpty()) { notice = "Configure o Worker para usar a voz Ultron."; return }
+        val disclosure = p.origin.ifEmpty { "Modo local" } +
+            (if (p.provider == "gemini") "\nPerguntas vão ao Gemini sem outra confirmação. Histórico opcional." else "") +
+            (if (p.fish && p.speak) "\nA Fish Audio recebe as respostas para gerar voz. Pode haver limites de uso." else "")
+        pending = Confirmation("Salvar configurações?", disclosure) {
             runTask("Configuração") {
                 withContext(Dispatchers.IO) { store.save(p) }
                 config = p
+                nextHistory = false
                 audit("Configuração salva")
                 page = Page.CHAT
             }
@@ -174,7 +252,7 @@ class MainActivity : ComponentActivity() {
         stopSpeech()
         permission(Manifest.permission.RECORD_AUDIO) {
             micJob = runTask("Ouvindo") {
-                val audio = record { amplitude = it }
+                val audio = WakeService.microphone.withLock { record { amplitude = it } }
                 try {
                     status = "Processando"
                     withContext(Dispatchers.Default) {
@@ -210,7 +288,7 @@ class MainActivity : ComponentActivity() {
         val text = draft.trim()
         val command = parseCommand(text)
         if (command == Command.Invalid) {
-            notice = "Revise o comando. Exemplo: alarme 07:30 ou lembrete em 15 min beber água."
+            notice = "Confira o pedido. Exemplos em Permissões. Para clima, diga a cidade. Para ligação ou SMS, use o número."
             return
         }
         if (command == Command.Chat && config.origin.isBlank()) {
@@ -224,12 +302,13 @@ class MainActivity : ComponentActivity() {
             is Command.Alarm -> "Abrir Relógio para configurar %02d:%02d".format(command.hour, command.minute)
             else -> text
         }
-        pending = Confirmation(command.label, detail) { history ->
+        val action = Confirmation(command.label, detail) { history ->
             permission(command.permission()) {
                 runTask(command.label) {
                     if (getSystemService(KeyguardManager::class.java).isDeviceLocked)
                         throw UserError("Desbloqueie o aparelho.")
-                    store.log("audit", command.label + " • autorizado")
+                    stopSpeech()
+                    store.log("audit", command.label + if (command.direct(config.provider)) " • direto" else " • autorizado")
                     when (command) {
                         Command.Chat -> {
                             val reply = withContext(Dispatchers.IO) {
@@ -248,7 +327,7 @@ class MainActivity : ComponentActivity() {
                         else -> {
                             val result = execute(command, store)
                             store.log("local", result)
-                            if (config.speak) say(result)
+                            if (config.speak) say(result, localOnly = command == Command.Device)
                         }
                     }
                     draft = ""
@@ -256,5 +335,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (command.direct(config.provider)) {
+            val include = command == Command.Chat && nextHistory
+            nextHistory = false
+            action.perform(include)
+        } else pending = action
     }
 }

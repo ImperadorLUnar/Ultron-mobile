@@ -54,9 +54,38 @@ function messagesFor(data) {
   ]
 }
 
+async function speech(env, text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 1200) return fail(400)
+  if (!env.FISH_API_KEY) return fail(503)
+  try {
+    if (!await consumeQuota(env.DB)) return fail(429)
+  } catch { return fail(503) }
+  const abort = new AbortController()
+  const timeout = setTimeout(() => abort.abort(), 25000)
+  try {
+    const audio = await fetch('https://api.fish.audio/v1/tts', {
+      method: 'POST', redirect: 'manual', signal: abort.signal,
+      headers: {
+        Authorization: 'Bearer ' + env.FISH_API_KEY,
+        'Content-Type': 'application/json', model: 's3-pro-free'
+      },
+      body: JSON.stringify({
+        text: text.trim(), reference_id: '63e836cad21d4731967702e410769c6b', format: 'mp3'
+      })
+    })
+    if (audio.status === 429) return fail(429)
+    if ([401, 403].includes(audio.status)) return fail(424)
+    if (!audio.ok || !audio.body ||
+        !/^(audio\/(mpeg|mp3)|application\/octet-stream)(;|$)/i.test(audio.headers.get('Content-Type'))) return fail(502)
+    return new Response(audio.body, { headers: { ...headers, 'Content-Type': 'audio/mpeg' } })
+  } catch { return fail(502) }
+  finally { clearTimeout(timeout) }
+}
+
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== '/v1/chat') return fail(404)
+    const route = new URL(request.url).pathname
+    if (!['/v1/chat', '/v1/speech'].includes(route)) return fail(404)
     if (request.method !== 'POST') return fail(405)
     if (!await authorized(request, env.APP_TOKEN)) return fail(401)
     if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') return fail(415)
@@ -80,6 +109,7 @@ export default {
       }
       data = JSON.parse(json + decoder.decode())
     } catch { return fail(400) }
+    if (route === '/v1/speech') return speech(env, data?.text)
     const provider = providers.get(data?.provider)
     const messages = provider && messagesFor(data)
     if (!messages) return fail(400)

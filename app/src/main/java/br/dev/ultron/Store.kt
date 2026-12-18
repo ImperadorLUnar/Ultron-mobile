@@ -39,7 +39,8 @@ abstract class UltronDb : RoomDatabase() {
 
 data class Preferences(
     val origin: String = "", val token: String = "", val provider: String = "nvidia",
-    val personality: String = "Seja direto, calmo e preciso.", val speak: Boolean = false
+    val personality: String = "Seja direto, calmo e preciso.", val speak: Boolean = true,
+    val fish: Boolean = false
 )
 
 class Store private constructor(context: Context) {
@@ -78,14 +79,24 @@ class Store private constructor(context: Context) {
         val raw = prefs.getString("config", null) ?: return Preferences()
         val p = JSONObject(unseal("config", raw))
         return Preferences(p.getString("origin"), p.getString("token"), p.getString("provider"),
-            p.getString("personality"), p.getBoolean("speak"))
+            p.getString("personality"), p.getBoolean("speak"), p.optBoolean("fish", false))
     }
 
     fun save(p: Preferences) {
         val json = JSONObject().put("origin", p.origin).put("token", p.token).put("provider", p.provider)
-            .put("personality", p.personality).put("speak", p.speak)
+            .put("personality", p.personality).put("speak", p.speak).put("fish", p.fish)
         check(prefs.edit().putString("config", seal("config", json.toString())).commit())
     }
+
+    fun wakeSamples(): List<FloatArray> = prefs.getString("wake", null)?.let { raw ->
+        unseal("wake", raw).split(';').map { row -> row.split(',').map(String::toFloat).toFloatArray() }
+    }.orEmpty()
+    fun saveWake(samples: List<FloatArray>) {
+        require(samples.size == 3 || samples.isEmpty())
+        val data = if (samples.isEmpty()) null else seal("wake", samples.joinToString(";") { it.joinToString(",") })
+        check(prefs.edit().putString("wake", data).commit())
+    }
+    fun wakeReady() = prefs.contains("wake")
 
     fun enrolled() = prefs.contains("owner")
     fun owner(): FloatArray? = prefs.getString("owner", null)?.let { raw ->

@@ -66,7 +66,7 @@ class NotificationReader : NotificationListenerService() {
                 throw UserError("Autorize o Ultron no Android e repita o pedido para ler.")
             }
             val active = current?.activeNotifications ?: throw UserError("O leitor ainda não foi conectado pelo Android.")
-            return active.filter { it.notification.visibility != Notification.VISIBILITY_SECRET }
+            return active.filter { it.packageName != context.packageName && it.notification.visibility != Notification.VISIBILITY_SECRET }
                 .sortedByDescending { it.postTime }.take(8).mapNotNull {
                     val extras = it.notification.extras
                     listOfNotNull(extras.getCharSequence(Notification.EXTRA_TITLE), extras.getCharSequence(Notification.EXTRA_TEXT))
@@ -77,6 +77,15 @@ class NotificationReader : NotificationListenerService() {
 }
 
 suspend fun Activity.execute(command: Command, store: Store): String = when (command) {
+    is Command.Dial -> {
+        startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", command.number, null)))
+        "Confirme a ligação no telefone."
+    }
+    is Command.Sms -> {
+        startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", command.number, null))
+            .putExtra("sms_body", command.body))
+        "Confira o destinatário e envie pelo aplicativo de mensagens."
+    }
     is Command.Open -> {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val choices = packageManager.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
@@ -115,5 +124,5 @@ suspend fun Activity.execute(command: Command, store: Store): String = when (com
         "Memória salva neste aparelho."
     }
     Command.Notifications -> NotificationReader.read(this)
-    else -> error("Comando sem executor local")
+    else -> information(command)
 }
