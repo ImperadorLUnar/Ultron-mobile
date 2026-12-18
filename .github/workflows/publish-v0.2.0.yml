@@ -1,0 +1,48 @@
+name: Publicar APK v0.2.0
+on:
+  push:
+    branches: [publicar-apk-v0.2.0]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      BUILD_RUN: '50310416070'
+      TESTED_COMMIT: 'd9c600578e5d6194cfb142ca2e3afabaca16ca66'
+    steps:
+      - name: Confirmar o resultado dos testes
+        run: |
+          gh api "repos/$REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.conclusion, .head_sha, .head_branch] | join(" ")' \
+            | grep -Fx "success $TESTED_COMMIT main"
+      - name: Baixar o APK já testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '50310416070'
+          pattern: Ultron-Mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Conferir o APK e publicar
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v0.2.0 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target "$TESTED_COMMIT" \
+            --title "Ultron Mobile v0.2.0" --notes-file - <<'NOTES'
+          Baixe **Ultron-Mobile.apk** nos arquivos abaixo. Se o Android indicar conflito de assinatura, preserve suas memórias e guarde o token do Worker antes de desinstalar a versão anterior. A desinstalação apaga os dados locais.
+
+          - **Ajustes → Gemini** permite enviar sem confirmação adicional. As ações sensíveis continuam exigindo sua revisão.
+          - **Permissões** reúne os acessos do Android. Grave a palavra Ultron três vezes, inicie a escuta e aguarde o sinal após chamar. Para Gemini direto em segundo plano, cadastre também o perfil de voz e desbloqueie o aparelho.
+          - A **Voz Ultron** é opcional e requer o Worker atualizado e o segredo `FISH_API_KEY`. A opção envia o texto das respostas para a Fish Audio. A voz offline depende do pacote pt-BR do Android.
+          - Experimente “Como está a bateria?”, “Que horas são?”, “Clima em Recife” e “Notícias sobre tecnologia”. Ligações e SMS são concluídos nos aplicativos do sistema.
+
+          [Guia de uso e privacidade](https://github.com/ImperadorLUnar/Ultron-mobile/blob/v0.2.0/README.md)
+          NOTES
