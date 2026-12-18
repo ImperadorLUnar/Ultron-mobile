@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.*
 import android.content.*
-import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.provider.AlarmClock
@@ -59,14 +58,16 @@ class NotificationReader : NotificationListenerService() {
 
     companion object {
         @Volatile private var current: NotificationReader? = null
-        fun read(context: Context): String {
+        fun active(context: Context): Array<android.service.notification.StatusBarNotification> {
             val manager = context.getSystemService(NotificationManager::class.java)
             if (!manager.isNotificationListenerAccessGranted(ComponentName(context, NotificationReader::class.java))) {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 throw UserError("Autorize o Ultron no Android e repita o pedido para ler.")
             }
-            val active = current?.activeNotifications ?: throw UserError("O leitor ainda não foi conectado pelo Android.")
-            return active.filter { it.packageName != context.packageName && it.notification.visibility != Notification.VISIBILITY_SECRET }
+            return current?.activeNotifications ?: throw UserError("O leitor ainda não foi conectado pelo Android.")
+        }
+        fun read(context: Context): String {
+            return active(context).filter { it.packageName != context.packageName && it.notification.visibility != Notification.VISIBILITY_SECRET }
                 .sortedByDescending { it.postTime }.take(8).mapNotNull {
                     val extras = it.notification.extras
                     listOfNotNull(extras.getCharSequence(Notification.EXTRA_TITLE), extras.getCharSequence(Notification.EXTRA_TEXT))
@@ -86,15 +87,13 @@ suspend fun Activity.execute(command: Command, store: Store): String = when (com
             .putExtra("sms_body", command.body))
         "Confira o destinatário e envie pelo aplicativo de mensagens."
     }
-    is Command.Open -> {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val choices = packageManager.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
-            .filter { normalized(it.loadLabel(packageManager).toString()) == normalized(command.name) }
-        val info = choices.singleOrNull()?.activityInfo ?: throw UserError(
-            if (choices.isEmpty()) "Use o nome exato do aplicativo na tela inicial." else "Mais de um app tem esse nome.")
-        startActivity(launcher.setClassName(info.packageName, info.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Abertura solicitada."
-    }
+    is Command.Open -> openNamedApp(command.name)
+    is Command.Search -> searchApp(command.app, command.query)
+    is Command.Play -> playMusic(command.query)
+    is Command.Playback -> controlMusic(command.operation)
+    is Command.Volume -> mediaVolume(command.percent)
+    Command.Network -> connectionInfo()
+    Command.InternetPanel, Command.Bluetooth -> openPanel(command == Command.InternetPanel)
     is Command.Torch -> {
         val manager = getSystemService(CameraManager::class.java)
         val camera = manager.cameraIdList.firstOrNull {
@@ -107,7 +106,7 @@ suspend fun Activity.execute(command: Command, store: Store): String = when (com
         startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, command.hour)
             .putExtra(AlarmClock.EXTRA_MINUTES, command.minute)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, false))
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true))
         "Pedido enviado ao Relógio. Confira o alarme no aplicativo."
     }
     is Command.Remind -> withContext(Dispatchers.IO) {

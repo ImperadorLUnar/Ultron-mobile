@@ -13,7 +13,30 @@ Para solicitar alterações, use o Codex com este repositório selecionado. Cada
 
 **Assinatura e atualizações.** Sem os segredos de assinatura, cada execução gera uma chave temporária. O Android exige desinstalar a versão anterior para trocar de assinatura e isso apaga os dados locais, incluindo o perfil de voz. Antes de acumular memórias, configure uma chave estável se desejar preservar dados entre compilações. Em **Settings → Secrets and variables → Actions**, guarde o conteúdo em Base64 de um arquivo PKCS12 como `SIGNING_STORE_BASE64` e a senha como `SIGNING_PASSWORD`. Use o alias `ultron` e a mesma senha para a chave e o arquivo. Mantenha uma cópia privada e cifrada. Nunca inclua esses dados em um commit, issue ou mensagem.
 
-## Novidades da versão 0.2.0
+## Aplicativos e permissões na versão 0.3.0
+
+Abra **Permissões → Configurar acessos**, marque o que deseja e toque em **Continuar**. O Android controla cada grupo. A leitura de notificações exige uma tela especial do sistema e permite acesso a notificações de todos os apps. Revogue acessos no mesmo painel. A internet já está habilitada no manifesto.
+
+Na tela inicial, **Apps** oferece exemplos editáveis. Toque para preencher o campo, ajuste o pedido e envie. Os comandos abaixo também funcionam por voz quando o reconhecimento local entende os termos. Nomes em inglês podem ser difíceis de transcrever. Experimente “mensageiro” para WhatsApp, “música” para Spotify e “vídeos” para YouTube.
+
+| Pedido | Resultado após a confirmação |
+| --- | --- |
+| Abra o mensageiro | Tenta abrir o WhatsApp pessoal. Para outros apps, use o nome mostrado pelo iniciador. |
+| Abra a conversa com Ana no WhatsApp | Abre o número autorizado em **Permissões → WhatsApp**. Use o seletor de telefone ou digite com DDD. Para números internacionais, inclua + e o código do país. Um número explícito pode ser autorizado só para aquela ação. |
+| WhatsApp para Ana dizendo Cheguei | Prepara a mensagem na conversa. Revise e toque em enviar no próprio WhatsApp. |
+| Responda a Ana dizendo Já saí | Procura uma única notificação do WhatsApp com o título informado e resposta rápida disponível. Confira a prévia e o texto. Confirmar encaminha a resposta imediatamente. Se a notificação mudar ou expirar, repita o comando. A entrega depende do WhatsApp. |
+| Pesquise violão no YouTube / Pesquise museus no Google | Usa a pesquisa nativa ou o link oficial. Não exige chaves de terceiros. |
+| Toque Imagine no Spotify | Solicita reprodução por nome à sessão de mídia ou ao app. Se nenhum aceitar o pedido, abre a pesquisa para escolher a faixa. A execução depende do Spotify e da conta. |
+| Pausar música / Continuar música / Próxima música / Música anterior | Controla uma sessão ativa do Spotify quando o acesso às notificações e a operação estão disponíveis. |
+| Evento Dentista amanhã às 14:30 | Com leitura e escrita de calendário, escolha um calendário e confirme para gravar uma hora no fuso do aparelho. Sem esses acessos, salve no editor do Android. Aceita hoje, amanhã ou DD/MM/AAAA. |
+| Alarme às sete e meia | Solicita um alarme ao Relógio. Verifique a criação no aplicativo. |
+| Resuma as notícias sobre tecnologia | Confirme o tema. Com IA configurada, a opção de resumo envia à IA até três manchetes de até 24 horas com fontes e horários. Os títulos continuam visíveis para conferência. Desmarque para ouvir as manchetes sem resumo. |
+| Volume 40% / Status da internet / Informações do celular | Ajusta o volume de mídia ou consulta conexão, modelo, Android, armazenamento e RAM. |
+| Configurar internet / Configurar Bluetooth | Abre os controles do sistema para você decidir a mudança. |
+
+Os nomes e números autorizados são cifrados no aparelho e podem ser removidos no painel. O seletor de contatos permite escolher apenas um número. Não é solicitada leitura da lista inteira. Ações reconhecidas de WhatsApp e calendário não vão para a IA. O app não extrai o histórico privado do WhatsApp, não controla telas de terceiros por acessibilidade e não contorna o bloqueio de tela. Em segundo plano, abra o Ultron pela notificação para revisar as ações. O reconhecimento de voz pode errar. Use texto para informações sensíveis.
+
+## Voz e configuração
 
 - **Ajustes → Gemini** envia a pergunta sem diálogo extra. **Incluir histórico** vale para uma pergunta e começa desligado. As ações sensíveis continuam exigindo confirmação. Revise o destino antes de salvar.
 - Para a [voz Ultron](https://fish.audio/m/63e836cad21d4731967702e410769c6b), crie uma [chave de API](https://fish.audio/app/api-keys/) e adicione `FISH_API_KEY` como **Secret** no Worker. Mantenha o token atual. Ative **Ouvir respostas em pt-BR** e **Voz Ultron • Fish Audio** e toque em **Salvar ajustes**. Volte a Ajustes e toque em **Testar voz salva**. A voz usa `s3-pro-free`, sujeita a disponibilidade e limites. A resposta vai ao serviço em partes de até 1.100 caracteres. O áudio MP3 é reproduzido em memória. Se falhar, o app tenta o sintetizador local. Notificações e detalhes do aparelho usam apenas voz local. Cada parte consome uma consulta da cota do Worker.
@@ -42,7 +65,7 @@ O Ultron transcreve localmente com o Vosk e inclui o modelo de português no APK
 
 Em **Ajustes → Cadastrar minha voz**, grave três frases em ambiente silencioso. O WeSpeaker calcula vetores de 256 dimensões localmente. As amostras precisam ser consistentes. A verificação usa similaridade de cosseno com limiar inicial 0,40. Esse valor não foi calibrado para um usuário específico. Quando há cadastro, uma amostra insuficiente ou rejeitada interrompe o pedido de voz. O perfil é opcional e não substitui a autenticação do Android. Há risco de rejeição, imitação e reprodução de gravações. Quem tem acesso ao aparelho desbloqueado ainda pode digitar e alterar ajustes.
 
-O Android pode restringir o acesso a notificações de APKs instalados fora da loja e ocultar conteúdo sensível. O app respeita a decisão do sistema. A leitura só ocorre após o pedido confirmado. O texto fica em uma janela temporária. **Ouvir localmente** usa apenas o sintetizador offline. Nunca enviamos as notificações ao Gemini, à Fish Audio ou ao histórico.
+O Android pode restringir o acesso a notificações de APKs instalados fora da loja e ocultar conteúdo sensível. O app respeita a decisão do sistema. A lista de notificações é exibida após confirmação. Um pedido de resposta consulta as notificações ativas para montar a prévia local antes de enviar. O texto fica em uma janela temporária. **Ouvir localmente** usa apenas o sintetizador offline. Nunca enviamos as notificações ao Gemini, à Fish Audio ou ao histórico.
 
 ## Ativar a IA quando quiser
 
@@ -73,7 +96,7 @@ O Worker aceita somente POST em `/v1/chat` e `/v1/speech` com Bearer token e JSO
 
 ## Verificações automatizadas
 
-O Actions executa os testes do Worker no Node 24, SQL em SQLite e o teste de concorrência com Miniflare e D1 local. A saída HTTP dos provedores é controlada nos testes. O build com JDK 21 baixa e verifica o modelo, roda JUnit, Android Lint, monta a versão release e verifica assinatura e alinhamento de 16 KB. Outro job baixa o artefato, valida a soma, instala o APK no emulador Android 16 e confere se a atividade está em primeiro plano. Os testes de voz reproduzem o caminho de transcrição com uma amostra PCM em português e verificam que silêncio não vira um comando.
+O Actions executa os testes do Worker no Node 24, SQL em SQLite e o teste de concorrência com Miniflare e D1 local. A saída HTTP dos provedores é controlada nos testes. O emulador confere os dados de resposta rápida, destinos de pesquisa, pedido de mídia, calendário e cadastro local. A entrega de mensagens e a reprodução com contas reais exigem testes nos aplicativos instalados. O build com JDK 21 baixa e verifica o modelo, roda JUnit, Android Lint, monta a versão release e verifica assinatura e alinhamento de 16 KB. Outro job baixa o artefato, valida a soma, instala o APK no emulador Android 16 e confere se a atividade está em primeiro plano. Os testes de voz reproduzem o caminho de transcrição com uma amostra PCM em português e verificam que silêncio não vira um comando.
 
 Para reproduzir em um ambiente de nuvem com Android SDK 36, Build Tools 35.0.0 e ANDROID_HOME configurado, execute na raiz do checkout.
 

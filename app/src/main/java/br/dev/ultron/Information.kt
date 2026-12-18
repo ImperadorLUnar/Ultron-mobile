@@ -1,6 +1,7 @@
 package br.dev.ultron
 
 import android.content.Context
+import android.app.ActivityManager
 import android.os.*
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +104,11 @@ suspend fun Context.information(command: Command): String = when (command) {
     Command.Time -> ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy, HH:mm", brazil))
     Command.Device -> {
         val gb = StatFs(filesDir.path).availableBytes / 1e9
-        "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}. Espaço livre de %.1f GB.".format(brazil, gb)
+        val memory = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}. " +
+            "Espaço livre de %.1f GB. RAM disponível de %.1f GB em %.1f GB.".format(
+                brazil, gb, memory.availMem / 1e9, memory.totalMem / 1e9)
     }
     is Command.Weather -> withContext(Dispatchers.IO) { weather(command.city) }
     is Command.News -> withContext(Dispatchers.IO) {

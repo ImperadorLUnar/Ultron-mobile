@@ -116,14 +116,14 @@ jobs:
           adb shell pidof br.dev.ultron.mobile
           adb shell dumpsys activity activities | grep -E "(mResumedActivity|topResumedActivity).*br.dev.ultron.mobile"
       - name: Testar voz, Gemini, permissões e consultas
-        timeout-minutes: 3
+        timeout-minutes: 4
         shell: bash
         run: |
           timeout 40 adb install VoiceTest.apk
-          timeout 105 adb shell am instrument -w -r \
-            -e class br.dev.ultron.PortugueseVoiceTest,br.dev.ultron.GeminiSettingsTest,br.dev.ultron.AssistantAndroidTest \
+          timeout 145 adb shell am instrument -w -r \
+            -e class br.dev.ultron.PortugueseVoiceTest,br.dev.ultron.GeminiSettingsTest,br.dev.ultron.AssistantAndroidTest,br.dev.ultron.AppActionsTest \
             br.dev.ultron.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee resultado-voz.txt
-          grep -F 'OK (6 tests)' resultado-voz.txt
+          grep -F 'OK (10 tests)' resultado-voz.txt
       - name: Diagnóstico do emulador
         if: always()
         run: |

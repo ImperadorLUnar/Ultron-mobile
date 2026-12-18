@@ -1,8 +1,5 @@
 package br.dev.ultron
 
-import android.Manifest
-import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -95,6 +92,7 @@ fun UltronScreen(app: MainActivity) = with(app) {
                     Text("ULTRON", color = mint, letterSpacing = 4.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     if (page == Page.CHAT) {
+                        IntegrationMenu(app)
                         TextButton({ go(Page.AUDIT) }, enabled = idle) { Text("Registro") }
                         TextButton({ go(Page.SETTINGS) }, enabled = idle) { Text("Ajustes") }
                     } else TextButton({ go(Page.CHAT) }, enabled = idle) { Text("Voltar") }
@@ -175,13 +173,21 @@ fun UltronScreen(app: MainActivity) = with(app) {
                 }
             }
         }
+        if (guided) GuidedAccess(app)
+        ChooseCalendar(app)
         pending?.let { action ->
-            var includeHistory by remember(action) { mutableStateOf(false) }
+            var includeHistory by remember(action) { mutableStateOf(action.offerSummary) }
             fun cancel() { pending = null; audit(action.title + " • cancelado") }
             AlertDialog(onDismissRequest = { cancel() }, title = { Text(action.title) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text(action.detail)
+                        if (action.offerSummary) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(includeHistory, { includeHistory = it })
+                                Text("Resumir manchetes com ${config.provider}. Apenas títulos, fontes e horários vão à IA.")
+                            }
+                        }
                         if (action.title == Command.Chat.label) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(includeHistory, { includeHistory = it })
@@ -278,24 +284,22 @@ private fun Access(app: MainActivity, listening: String) = with(app) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Permissões", fontSize = 26.sp)
         Text("Ative apenas o que quiser usar. O Android controla cada acesso.", color = dim)
+        Button({ guided = true }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Configurar acessos") }
         key(accessRevision) {
-            for ((name, label) in listOf(
-                Manifest.permission.RECORD_AUDIO to "Microfone",
-                Manifest.permission.POST_NOTIFICATIONS to "Exibir notificações",
-                Manifest.permission.CAMERA to "Câmera para lanterna"
-            )) {
+            for ((name, label) in accessOptions) {
                 val active = checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
                 OutlinedButton({ access(name) }, enabled = idle && !active, modifier = Modifier.fillMaxWidth()) {
                     Text(label + if (active) " • autorizado" else " • ativar")
                 }
             }
-            val canRead = getSystemService(NotificationManager::class.java)
-                .isNotificationListenerAccessGranted(ComponentName(app, NotificationReader::class.java))
-            OutlinedButton({ openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            val canRead = listenerGranted()
+            OutlinedButton({ listenerSettings() },
                 enabled = idle, modifier = Modifier.fillMaxWidth()) {
                 Text("Ler notificações" + if (canRead) " • autorizado" else " • configurar")
             }
         }
+        ContactAccess(app)
+        Text("Internet, abertura de apps, volume e alarmes não exigem autorização adicional. Acesso às notificações permite responder no WhatsApp e controlar o Spotify.", color = dim)
         TextButton({ openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }) {
             Text("Gerenciar acessos no Android")
         }
@@ -303,7 +307,7 @@ private fun Access(app: MainActivity, listening: String) = with(app) {
         Text("Chamar em segundo plano", color = mint, fontSize = 20.sp)
         Text("Grave apenas “Ultron” três vezes, no mesmo tom. Inicie a escuta, diga Ultron, faça uma pausa e aguarde o sinal antes do pedido.", color = dim)
         Text("O microfone permanece ativo com notificação e consome bateria. Pode haver ativações por engano. Pare pela notificação. Após reiniciar ou forçar parada, ative aqui novamente.", color = dim)
-        Text("Hora, bateria e tela funcionam bloqueadas. Cidade e assunto vão aos serviços de clima e notícias. Gemini direto em segundo plano exige voz cadastrada e tela desbloqueada. Outros pedidos ficam para revisão por 60 segundos.", color = dim)
+        Text("Hora, bateria e tela funcionam bloqueadas. O clima envia a cidade ao Open-Meteo. Notícias exigem revisão. Gemini direto em segundo plano exige voz cadastrada e tela desbloqueada. Outros pedidos ficam para revisão por 60 segundos.", color = dim)
         if (!wakeReady) {
             Button({ trainWake() }, enabled = idle && !running) {
                 Text(status.ifEmpty { "Gravar Ultron • ${wakeSamples.size + 1} de 3" })
@@ -318,7 +322,7 @@ private fun Access(app: MainActivity, listening: String) = with(app) {
         }
         HorizontalDivider()
         Text("Comandos", color = mint)
-        Text("Que horas são?\nComo está a bateria?\nAcenda a tela\nEspaço livre\nClima em Salvador\nNotícias sobre tecnologia\nAbra Calculadora\nLeia minhas notificações\nLigue para 11999999999\nSMS para 11999999999 dizendo cheguei", color = dim)
+        Text("Abra o mensageiro\nResponda a Ana dizendo cheguei\nToque Imagine no Spotify\nPesquise vídeos de jazz\nEvento Dentista amanhã às duas e meia\nQue horas são?\nComo está a bateria?\nAcenda a tela\nEspaço livre\nClima em Salvador\nNotícias sobre tecnologia\nAbra Calculadora\nLeia minhas notificações\nLigue para 11999999999\nSMS para 11999999999 dizendo cheguei", color = dim)
         Text("Diga o número dígito por dígito. Confirme no telefone ou no app de SMS. Abrir apps e consultar bateria não exigem acesso especial. Clima por cidade brasileira via Open-Meteo. Manchetes via Google Notícias.", color = dim)
         Spacer(Modifier.height(12.dp))
     }

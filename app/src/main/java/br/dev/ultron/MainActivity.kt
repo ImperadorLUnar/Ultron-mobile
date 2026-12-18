@@ -5,6 +5,11 @@ import android.app.KeyguardManager
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.content.Intent
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.app.NotificationManager
+import android.content.ComponentName
+import java.time.format.DateTimeFormatter
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,7 +23,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
 
 enum class Page { CHAT, SETTINGS, AUDIT, MEMORY, VOICE, ACCESS }
-data class Confirmation(val title: String, val detail: String, val perform: (Boolean) -> Unit)
+data class Confirmation(val title: String, val detail: String, val offerSummary: Boolean = false, val clearOnStop: Boolean = false, val perform: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
     val store by lazy { Store.get(this) }
@@ -34,6 +39,27 @@ class MainActivity : ComponentActivity() {
     var samples = mutableStateListOf<FloatArray>()
     var enrolled by mutableStateOf(false)
 
+    var contacts by mutableStateOf<Map<String, String>>(emptyMap())
+    var alias by mutableStateOf("")
+    var phone by mutableStateOf("")
+    var agendaSelection by mutableStateOf<Pair<Appointment,List<CalendarChoice>>?>(null)
+    var guided by mutableStateOf(false)
+    private val contactPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null && uri.authority == ContactsContract.AUTHORITY) {
+            runTask("Importar contato") {
+                val contact = withContext(Dispatchers.IO) {
+                    contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0).orEmpty() to it.getString(1).orEmpty() else null
+                    }
+                } ?: throw UserError("Não consegui ler o número escolhido. Digite-o manualmente.")
+                alias = contact.first.take(60)
+                phone = contact.second.take(50)
+            }
+        }
+    }
+
     private var micJob: Job? = null
     private var narration: Job? = null
     var wakeReady by mutableStateOf(false)
@@ -41,11 +67,16 @@ class MainActivity : ComponentActivity() {
     var accessRevision by mutableIntStateOf(0)
     var nextHistory by mutableStateOf(false)
     private var afterGrant: (() -> Unit)? = null
+    private var setupQueue: List<String>? = null
+    private var setupListener = false
     private val request = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val action = afterGrant
         afterGrant = null
         accessRevision++
-        if (granted) action?.invoke() else {
+        if (setupQueue != null) {
+            audit(if (granted) "Acesso concedido" else "Acesso recusado")
+            window.decorView.post { nextAccess() }
+        } else if (granted) action?.invoke() else {
             notice = "Permissão negada. Ação cancelada."
             audit("Permissão negada")
         }
@@ -56,7 +87,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         enrolled = store.enrolled()
-        runTask("Carregando") { config = withContext(Dispatchers.IO) { store.settings() } }
+        runTask("Carregando") {
+            config = withContext(Dispatchers.IO) { store.settings() }
+            contacts = withContext(Dispatchers.IO) { store.contacts() }
+        }
         setContent { UltronScreen(this) }
         wakeReady = store.wakeReady()
     }
@@ -72,18 +106,78 @@ class MainActivity : ComponentActivity() {
 
     fun checkReview() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || status.isNotEmpty() ||
-            pending != null || getSystemService(KeyguardManager::class.java).isDeviceLocked) return
+            pending != null || agendaSelection != null || guided || getSystemService(KeyguardManager::class.java).isDeviceLocked) return
         val request = WakeService.awaiting ?: return
         if (draft.isNotBlank()) { notice = "Há um pedido de voz. Limpe o rascunho para revisar."; return }
         WakeService.awaiting = null
         page = Page.CHAT
         draft = request
-        notice = "Confira a transcrição e toque em Enviar."
+        val command = parseCommand(request)
+        if (command != Command.Chat && command != Command.Invalid && !command.direct(config.provider)) {
+            review()
+        } else notice = "Confira a transcrição e toque em Enviar."
+    }
+
+    fun configureAccess(options: List<String>, reader: Boolean) {
+        setupQueue = options
+        setupListener = reader
+        nextAccess()
+    }
+
+    private fun nextAccess() {
+        val remaining = setupQueue?.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } ?: return
+        if (remaining.isEmpty()) {
+            setupQueue = null
+            notice = "Confira abaixo os acessos ativos."
+            if (setupListener && !listenerGranted()) listenerSettings()
+        } else {
+            setupQueue = remaining.drop(1)
+            request.launch(remaining.first())
+        }
     }
 
     fun access(name: String) = permission(name) { notice = "Permissão ativa."; audit("Permissão ativa • " + name.substringAfterLast('.')) }
     fun openSettings(intent: Intent) {
         runCatching { startActivity(intent) }.onFailure { notice = "Abra as configurações do Android para conceder o acesso." }
+    }
+
+    fun pickPhone() {
+        val pick = Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
+        runCatching { contactPicker.launch(pick) }.onFailure { notice = "Preencha o nome e o número manualmente." }
+    }
+
+    fun contact(remove: String? = null) {
+        val name = remove ?: alias.trim()
+        val number = if (remove != null) null else whatsappNumber(phone)
+        if (remove == null && (number == null || !name.matches(Regex("[\\p{L} .'-]{1,60}")))) {
+            notice = "Informe um nome e telefone com DDD ou prefixo internacional com +."
+            return
+        }
+        val duplicate = contacts.keys.firstOrNull { normalized(it) == normalized(name) }
+        val label = if (remove != null) "Remover contato" else if (duplicate != null) "Substituir contato" else "Autorizar contato"
+        pending = Confirmation(label, name + (number?.let { " • +$it" } ?: "")) {
+            runTask(label) {
+                requireUnlocked()
+                val values = contacts.toMutableMap()
+                if (duplicate != null) values.remove(duplicate)
+                if (number != null) values[name] = number
+                withContext(Dispatchers.IO) { store.saveContacts(values) }
+                contacts = values
+                alias = ""
+                phone = ""
+                audit("$label • concluído")
+            }
+        }
+    }
+
+    fun listenerGranted() = getSystemService(NotificationManager::class.java)
+        .isNotificationListenerAccessGranted(ComponentName(this, NotificationReader::class.java))
+
+    fun listenerSettings() = openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
+    private fun requireUnlocked() {
+        if (getSystemService(KeyguardManager::class.java).isDeviceLocked)
+            throw UserError("Desbloqueie o aparelho.")
     }
 
     fun wakeToggle() {
@@ -171,6 +265,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         micJob?.cancel()
         sensitive = ""
+        if (pending?.clearOnStop == true) pending = null
         stopSpeech()
         super.onStop()
     }
@@ -186,8 +281,10 @@ class MainActivity : ComponentActivity() {
         else { afterGrant = action; request.launch(name) }
     }
 
+    private var activeTask = 0L
     private fun runTask(label: String, block: suspend () -> Unit): Job = lifecycleScope.launch {
         notice = ""
+        val taskId = ++activeTask
         WakeService.paused = true
         status = label
         try {
@@ -201,7 +298,13 @@ class MainActivity : ComponentActivity() {
             } else {
                 audit("$label • falha")
             }
-        } finally { status = ""; WakeService.paused = false; checkReview() }
+        } finally {
+            if (taskId == activeTask) {
+                status = ""
+                WakeService.paused = false
+                checkReview()
+            }
+        }
     }
 
     fun configure(p: Preferences) {
@@ -284,6 +387,68 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun confirmLocal(command: Command, detail: String, operation: suspend () -> String) {
+        pending = Confirmation(command.label, detail, clearOnStop = command is Command.Reply) {
+            runTask(command.label) {
+                requireUnlocked()
+                stopSpeech()
+                store.log("audit", command.label + " • autorizado")
+                requireUnlocked()
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) throw UserError("Volte ao Ultron para revisar.")
+                val result = operation()
+                draft = ""
+                store.log("local", result)
+                audit(command.label + " • concluído")
+                if (config.speak) say(result, localOnly = true)
+            }
+        }
+    }
+
+    fun confirmAppointment(event: Appointment, calendar: CalendarChoice?) {
+        agendaSelection = null
+        val format = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+        val destination = calendar?.let { "Salvar em ${it.name} • ${it.account}" } ?: "Abrir o editor para escolher a agenda e salvar"
+        confirmLocal(Command.Event(event.title, event.whenLocal.toLocalDateTime()),
+            "${event.title}\n${event.whenLocal.format(format)} • 1 hora • ${event.whenLocal.zone}\n$destination") {
+            createEvent(event, calendar)
+        }
+    }
+
+    private fun prepare(command: Command) {
+        runTask(command.label) {
+            requireUnlocked()
+            when (command) {
+                is Command.Reply -> {
+                    if (!listenerGranted()) {
+                        notice = "Em Permissões, ative Ler notificações e repita o pedido."
+                        return@runTask
+                    }
+                    val target = findReply(command.person)
+                    confirmLocal(command, "WhatsApp • ${target.title}\n${target.preview}\n\nEnviar agora?\n${command.body}") {
+                        replyToNotification(target, command.body)
+                    }
+                }
+                is Command.Conversation -> {
+                    val number = contacts.entries.singleOrNull { normalized(it.key) == normalized(command.person) }?.value
+                        ?: whatsappNumber(command.person)
+                        ?: throw UserError("Autorize esse contato em Permissões → WhatsApp ou informe o número com DDD.")
+                    confirmLocal(command, "${command.person} • +$number\n${command.body}\nO envio é concluído no WhatsApp.") {
+                        openConversation(number, command.body)
+                    }
+                }
+                is Command.Event -> {
+                    val appointment = command.appointment()
+                    if (!appointment.whenLocal.toInstant().isAfter(java.time.Instant.now()))
+                        throw UserError("Escolha uma data e hora futuras.")
+                    val choices = calendars()
+                    if (choices.isEmpty()) confirmAppointment(appointment, null)
+                    else agendaSelection = appointment to choices
+                }
+                else -> error("Comando inesperado")
+            }
+        }
+    }
+
     fun review() {
         val text = draft.trim()
         val command = parseCommand(text)
@@ -295,14 +460,20 @@ class MainActivity : ComponentActivity() {
             notice = "Para conversar com a IA, informe o Worker e o token em Ajustes."
             return
         }
+        if (command is Command.Reply || command is Command.Conversation || command is Command.Event) {
+            prepare(command)
+            return
+        }
         val detail = when (command) {
             Command.Chat -> "Enviar para " + config.provider + " via " + config.origin + " com a personalidade configurada?\n\n" + text
             Command.Notifications -> "Exibir até oito notificações recentes nesta tela? O conteúdo não vai para a IA nem para o histórico."
             is Command.Remind -> "Depois de " + command.minutes + " min • " + command.note
-            is Command.Alarm -> "Abrir Relógio para configurar %02d:%02d".format(command.hour, command.minute)
+            is Command.News -> "Consultar o Google Notícias sobre " + command.topic.ifBlank { "as manchetes gerais" } +
+                "? Vou verificar até três manchetes das últimas 24 horas."
+            is Command.Alarm -> "Solicitar ao Relógio um alarme para %02d:%02d".format(command.hour, command.minute)
             else -> text
         }
-        val action = Confirmation(command.label, detail) { history ->
+        val action = Confirmation(command.label, detail, offerSummary = command is Command.News && config.origin.isNotBlank()) { history ->
             permission(command.permission()) {
                 runTask(command.label) {
                     if (getSystemService(KeyguardManager::class.java).isDeviceLocked)
@@ -322,12 +493,17 @@ class MainActivity : ComponentActivity() {
                             store.log("assistant", reply)
                             if (config.speak) say(reply)
                         }
+                        is Command.News -> {
+                            val result = briefing(command, config, history)
+                            store.log("local", result.screen)
+                            if (config.speak) say(result.voice)
+                        }
                         Command.Recall -> page = Page.MEMORY
                         Command.Notifications -> sensitive = execute(command, store)
                         else -> {
                             val result = execute(command, store)
                             store.log("local", result)
-                            if (config.speak) say(result, localOnly = command == Command.Device)
+                            if (config.speak) say(result, localOnly = command == Command.Device || command == Command.Network)
                         }
                     }
                     draft = ""

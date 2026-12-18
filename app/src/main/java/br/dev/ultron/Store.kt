@@ -88,6 +88,17 @@ class Store private constructor(context: Context) {
         check(prefs.edit().putString("config", seal("config", json.toString())).commit())
     }
 
+    fun contacts(): Map<String, String> {
+        val data = prefs.getString("contacts", null) ?: return emptyMap()
+        val obj = JSONObject(unseal("contacts", data))
+        return obj.keys().asSequence().associateWith { obj.getString(it) }
+    }
+
+    fun saveContacts(values: Map<String, String>) {
+        val data = if (values.isEmpty()) null else seal("contacts", JSONObject(values).toString())
+        check(prefs.edit().putString("contacts", data).commit())
+    }
+
     fun wakeSamples(): List<FloatArray> = prefs.getString("wake", null)?.let { raw ->
         unseal("wake", raw).split(';').map { row -> row.split(',').map(String::toFloat).toFloatArray() }
     }.orEmpty()

@@ -7,6 +7,16 @@ fun normalized(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.
     .replace(Regex("\\p{M}+"), "")
 
 sealed class Command(val label: String) {
+    data class Search(val app: Target, val query: String) : Command("Pesquisar em ${app.title}")
+    data class Play(val query: String) : Command("Tocar no Spotify")
+    data class Playback(val operation: Transport) : Command("Controlar Spotify")
+    data class Conversation(val person: String, val body: String = "") : Command("Abrir conversa no WhatsApp")
+    data class Reply(val person: String, val body: String) : Command("Responder notificação do WhatsApp")
+    data class Event(val title: String, val start: java.time.LocalDateTime) : Command("Criar evento")
+    data class Volume(val percent: Int) : Command("Ajustar volume de mídia")
+    data object Network : Command("Consultar conexão")
+    data object InternetPanel : Command("Abrir controles de internet")
+    data object Bluetooth : Command("Abrir Bluetooth")
     data class Dial(val number: String) : Command("Preparar ligação")
     data class Sms(val number: String, val body: String) : Command("Preparar SMS")
     data class Weather(val city: String) : Command("Consultar Open-Meteo")
@@ -30,7 +40,7 @@ private val digits = mapOf("zero" to 0, "um" to 1, "uma" to 1, "dois" to 2, "dua
     "tres" to 3, "quatro" to 4, "cinco" to 5, "seis" to 6, "meia" to 6, "sete" to 7,
     "oito" to 8, "nove" to 9)
 
-private fun phoneNumber(raw: String): String? {
+internal fun phoneNumber(raw: String): String? {
     val number = normalized(raw).split(' ').joinToString("") { digits[it]?.toString() ?: it }
         .replace(Regex("[() -]"), "")
     return number.takeIf { it.matches(Regex("[+]?[0-9]{3,15}")) }
@@ -38,7 +48,7 @@ private fun phoneNumber(raw: String): String? {
 
 fun Command.direct(provider: String) = when (this) {
     Command.Chat -> provider == "gemini"
-    Command.Battery, Command.Time, Command.Device, Command.ScreenOn, is Command.News, is Command.Weather -> true
+    Command.Battery, Command.Time, Command.Device, Command.ScreenOn, is Command.Weather -> true
     else -> false
 }
 
@@ -48,6 +58,7 @@ fun parseCommand(input: String): Command {
     val key = normalized(text)
     fun match(pattern: String) = Regex(pattern).matchEntire(key)?.groupValues
     fun payload(prefix: String) = text.split(" ").drop(prefix.trim().count { it == ' ' } + 1).joinToString(" ")
+    parseIntegration(raw)?.let { return it }
     match("(ligar?|ligue|acender?|acenda|desligar?|desligue|apagar?|apague) (?:a )?lanterna")?.let {
         return Command.Torch(it[1].startsWith("li") || it[1].startsWith("ac"))
     }
@@ -73,15 +84,6 @@ fun parseCommand(input: String): Command {
         return if (city.length in 2..80 && city.matches(Regex("[\\p{L} '-]+"))) Command.Weather(city) else Command.Invalid
     }
     if (key in setOf("clima","tempo","temperatura","previsao do tempo")) return Command.Invalid
-    match("((?:(?:ver|pesquise|pesquisar|leia|me diga|quais sao) )?(?:as )?(?:ultimas |principais )?noticias(?: de hoje| agora)?)(?: (?:sobre|de|do|da) (.+))?")?.let {
-        return if (it[2].length <= 100) Command.News(it[2]) else Command.Invalid
-    }
-    match("(abrir|abra)(?: o| a)? (.+)")?.let { return Command.Open(text.takeLast(it[2].length)) }
-    match("(?:(?:criar?|definir|crie) (?:um )?)?alarme (?:as |para )?(\\d{1,2})(?:[:h ](\\d{2}))?(?: horas?)?")?.let {
-        val h = it[1].toInt()
-        val m = it[2].toIntOrNull() ?: 0
-        return if (h < 24 && m < 60) Command.Alarm(h, m) else Command.Invalid
-    }
     match("((?:lembrete|me lembre|lembre-me) (?:em |daqui a )?(\\d{1,5}) (minutos?|min|horas?)(?: de)?) (.+)")?.let {
         val minutes = it[2].toInt() * if (it[3].startsWith("h")) 60 else 1
         return if (minutes in 1..43200) Command.Remind(minutes, payload(it[1])) else Command.Invalid
