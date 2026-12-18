@@ -1,0 +1,45 @@
+name: Publicar APK v0.1.1
+on:
+  push:
+    branches: [publicar-apk-v0.1.1]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      BUILD_RUN: '50230534747'
+      TESTED_COMMIT: '0a34c13da328a96004d41b3820da23831c951399'
+    steps:
+      - name: Confirmar o resultado dos testes
+        run: |
+          gh api "repos/$REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.conclusion, .head_sha, .head_branch] | join(" ")' \
+            | grep -Fx "success $TESTED_COMMIT main"
+      - name: Baixar o APK já testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '50230534747'
+          pattern: Ultron-Mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Conferir o APK e publicar
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v0.1.1 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target "$TESTED_COMMIT" \
+            --title "Ultron Mobile v0.1.1" --notes-file - <<'NOTES'
+          O Ultron agora transcreve as gravações com um modelo de português incluído no APK. A transcrição funciona no aparelho mesmo quando o reconhecedor de fala do sistema não processa áudio gravado. A verificação da voz do proprietário continua sendo aplicada antes da transcrição, quando cadastrada.
+
+          O GitHub Actions verificou a instalação, a abertura e a transcrição de uma amostra em português no Android 16. Também testou a rejeição de silêncio.
+
+          Baixe **Ultron-Mobile.apk** na lista de arquivos. Se você instalou a v0.1.0, a assinatura temporária daquela versão exige desinstalá-la antes de instalar esta. A desinstalação apaga os dados locais. Copie as memórias e mantenha o token do Worker em local privado antes de remover a versão anterior.
+          NOTES
