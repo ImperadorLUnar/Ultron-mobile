@@ -7,7 +7,7 @@ android {
     namespace 'br.dev.ultron'
     compileSdk 36
     defaultConfig {
-        applicationId 'br.dev.ultron.mobile'
+        applicationId 'br.dev.ultron.mobile.diagnostico'
         minSdk 33
         targetSdk 36
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'

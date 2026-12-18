@@ -1,7 +1,7 @@
 name: Ultron Mobile APK
 on:
   push:
-    branches: [main]
+    branches: [publicar-diagnostico-v0.1.3]
   workflow_dispatch:
 
 permissions:
@@ -111,22 +111,44 @@ jobs:
         shell: bash
         run: |
           timeout 70 adb install --no-streaming Ultron-Mobile.apk
-          timeout 25 adb shell am start -W -n br.dev.ultron.mobile/br.dev.ultron.MainActivity
+          timeout 25 adb shell am start -W -n br.dev.ultron.mobile.diagnostico/br.dev.ultron.MainActivity
           sleep 6
-          adb shell pidof br.dev.ultron.mobile
-          adb shell dumpsys activity activities | grep -E "(mResumedActivity|topResumedActivity).*br.dev.ultron.mobile"
+          adb shell pidof br.dev.ultron.mobile.diagnostico
+          adb shell dumpsys activity activities | grep -E "(mResumedActivity|topResumedActivity).*br.dev.ultron.mobile.diagnostico"
       - name: Testar transcrição local e seleção do Gemini
         timeout-minutes: 3
         shell: bash
         run: |
           timeout 40 adb install VoiceTest.apk
           timeout 105 adb shell am instrument -w -r \
-            -e class br.dev.ultron.PortugueseVoiceTest,br.dev.ultron.GeminiSettingsTest \
-            br.dev.ultron.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee resultado-voz.txt
-          grep -F 'OK (3 tests)' resultado-voz.txt
+            -e class br.dev.ultron.PortugueseVoiceTest,br.dev.ultron.GeminiSettingsTest,br.dev.ultron.WorkerConnectionTest \
+            br.dev.ultron.mobile.diagnostico.test/androidx.test.runner.AndroidJUnitRunner | tee resultado-voz.txt
+          grep -F 'OK (4 tests)' resultado-voz.txt
       - name: Diagnóstico do emulador
         if: always()
         run: |
           tail -50 emulator.log || true
           timeout 8 adb logcat -d -b crash || true
           timeout 8 adb emu kill || true
+
+  publicar-diagnostico:
+    needs: android16
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ultron-Mobile-${{ github.run_number }}
+      - name: Publicar APK de diagnóstico
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha256sum -c SHA256SUMS
+          mv Ultron-Mobile.apk Ultron-Diagnostico.apk
+          sha256sum Ultron-Diagnostico.apk > SHA256SUMS
+          gh release create diagnostico-v0.1.3 Ultron-Diagnostico.apk SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Ultron Diagnóstico v0.1.3" \
+            --notes "Instale o Ultron Diagnóstico ao lado do Ultron Mobile. Configure a URL e o token do Worker para identificar a mensagem exata de conexão. Os dados de cada instalação ficam separados."

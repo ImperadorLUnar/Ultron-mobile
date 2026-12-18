@@ -11,7 +11,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
     <application android:allowBackup="false" android:dataExtractionRules="@xml/data_rules" android:usesCleartextTraffic="false"
-        android:icon="@drawable/ic_core" android:label="Ultron Mobile" android:theme="@android:style/Theme.Material.NoActionBar">
+        android:icon="@drawable/ic_core" android:label="Ultron Diagnóstico" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
