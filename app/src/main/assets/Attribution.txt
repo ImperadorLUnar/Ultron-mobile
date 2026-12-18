@@ -1,0 +1,8 @@
+Ultron Mobile. O cálculo de log-mel em Speaker.kt foi adaptado para Kotlin
+a partir de OpenUltron (Nitish, 2026), revisão 997ff412572217bbee62c4a698f50a8ea821abe8,
+src/ultron/voice_id.py. Licença e avisos nos arquivos OpenUltron-LICENSE.txt e
+OpenUltron-NOTICE.txt. Não há endosso ou associação com o projeto original.
+
+WeSpeaker team, voxceleb_resnet34_LM.onnx, modelo inalterado.
+https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/

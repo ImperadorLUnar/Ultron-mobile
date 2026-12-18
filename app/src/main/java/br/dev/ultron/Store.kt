@@ -1,0 +1,104 @@
+package br.dev.ultron
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+@Entity
+data class Entry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String, val body: String, val at: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface Entries {
+    @Insert suspend fun insert(entry: Entry)
+    @Query("SELECT * FROM Entry WHERE kind IN ('user','assistant','local') ORDER BY id DESC LIMIT 80")
+    fun chat(): Flow<List<Entry>>
+    @Query("SELECT * FROM Entry WHERE kind = 'audit' ORDER BY id DESC LIMIT 100")
+    fun actions(): Flow<List<Entry>>
+    @Query("SELECT * FROM Entry WHERE kind = 'memory' ORDER BY id DESC")
+    fun memories(): Flow<List<Entry>>
+    @Query("DELETE FROM Entry WHERE kind != 'audit'")
+    suspend fun clearPersonal()
+}
+
+@Database(entities = [Entry::class], version = 1)
+abstract class UltronDb : RoomDatabase() {
+    abstract fun entries(): Entries
+}
+
+data class Preferences(
+    val origin: String = "", val token: String = "", val provider: String = "nvidia",
+    val personality: String = "Seja direto, calmo e preciso.", val speak: Boolean = false
+)
+
+class Store private constructor(context: Context) {
+    val dao = Room.databaseBuilder(context, UltronDb::class.java, "ultron.db").build().entries()
+    private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
+    private val key by lazy {
+        val alias = "ultron.local.v1"
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        keys.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+    }
+
+    fun seal(kind: String, value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(kind.toByteArray())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun unseal(kind: String, value: String): String {
+        val bytes = Base64.decode(value, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
+        cipher.updateAAD(kind.toByteArray())
+        return String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
+    }
+
+    suspend fun log(kind: String, text: String) = dao.insert(Entry(kind = kind, body = seal(kind, text)))
+    fun read(entry: Entry) = unseal(entry.kind, entry.body)
+
+    fun settings(): Preferences {
+        val raw = prefs.getString("config", null) ?: return Preferences()
+        val p = JSONObject(unseal("config", raw))
+        return Preferences(p.getString("origin"), p.getString("token"), p.getString("provider"),
+            p.getString("personality"), p.getBoolean("speak"))
+    }
+
+    fun save(p: Preferences) {
+        val json = JSONObject().put("origin", p.origin).put("token", p.token).put("provider", p.provider)
+            .put("personality", p.personality).put("speak", p.speak)
+        check(prefs.edit().putString("config", seal("config", json.toString())).commit())
+    }
+
+    fun enrolled() = prefs.contains("owner")
+    fun owner(): FloatArray? = prefs.getString("owner", null)?.let { raw ->
+        unseal("owner", raw).split(',').map { it.toFloat() }.toFloatArray()
+    }
+    fun enroll(vector: FloatArray?) {
+        val encrypted = vector?.let { seal("owner", it.joinToString(",")) }
+        check(prefs.edit().putString("owner", encrypted).commit())
+    }
+
+    companion object {
+        private var instance: Store? = null
+        @Synchronized fun get(context: Context): Store =
+            instance ?: Store(context.applicationContext).also { instance = it }
+    }
+}

@@ -1,0 +1,12 @@
+buildscript {
+    repositories {
+        google { content { includeGroupByRegex "androidx.*|com\\.android.*|com\\.google\\.android.*|com\\.google\\.testing.*" } }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.11.1'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.21'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.1.21'
+        classpath 'com.google.devtools.ksp:symbol-processing-gradle-plugin:2.1.21-2.0.1'
+    }
+}

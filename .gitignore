@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+.env*
+.dev.vars*
+node_modules/
+.cloudflare/
+.idea/
+*.onnx
