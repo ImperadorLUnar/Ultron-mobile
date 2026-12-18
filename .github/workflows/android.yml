@@ -57,22 +57,48 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Ultron-Mobile-${{ github.run_number }}
-      - name: Instalar e abrir no Android 16
+      - name: Preparar imagem Android 16
+        timeout-minutes: 6
         shell: bash
         run: |
           sha256sum -c SHA256SUMS
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           image="system-images;android-36;google_apis;x86_64"
-          sdkmanager "emulator" "platform-tools" "$image"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" "emulator" "platform-tools" "$image"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          echo no | avdmanager create avd -n ultron -k "$image" --device pixel_6
-          emulator -avd ultron -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          trap 'adb logcat -d -b crash || true; tail -30 emulator.log; adb emu kill || true' EXIT
-          timeout 240 adb wait-for-device
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
-          adb shell input keyevent 82
-          adb install Ultron-Mobile.apk
-          adb shell am start -W -n br.dev.ultron.mobile/br.dev.ultron.MainActivity
+          echo no | "$tools/avdmanager" create avd -n ultron -k "$image" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Iniciar emulador
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd ultron -port 5554 -accel on -no-window \
+            -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-metrics \
+            -camera-front none -camera-back none </dev/null >emulator.log 2>&1 &
+          pid=$!
+          for i in {1..75}; do
+            kill -0 "$pid" || exit 1
+            if timeout 3 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then
+              adb shell input keyevent 82
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Verificar instalação e abertura
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          timeout 70 adb install --no-streaming Ultron-Mobile.apk
+          timeout 25 adb shell am start -W -n br.dev.ultron.mobile/br.dev.ultron.MainActivity
           sleep 6
           adb shell pidof br.dev.ultron.mobile
           adb shell dumpsys activity activities | grep -E "(mResumedActivity|topResumedActivity).*br.dev.ultron.mobile"
+      - name: Diagnóstico do emulador
+        if: always()
+        run: |
+          tail -50 emulator.log || true
+          timeout 8 adb logcat -d -b crash || true
+          timeout 8 adb emu kill || true
