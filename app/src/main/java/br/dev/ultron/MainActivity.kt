@@ -123,7 +123,11 @@ class MainActivity : ComponentActivity() {
             throw e
         } catch (e: Exception) {
             notice = if (e is UserError) e.message.orEmpty() else "Falha em “$label”. Confira a conexão, permissões e serviços."
-            audit("$label • falha")
+            if (label == Command.Chat.label && e is UserError) {
+                audit("$label • falha • $notice")
+            } else {
+                audit("$label • falha")
+            }
         } finally { status = "" }
     }
 
@@ -229,7 +233,10 @@ class MainActivity : ComponentActivity() {
                     when (command) {
                         Command.Chat -> {
                             val reply = withContext(Dispatchers.IO) {
-                                val recent = if (history) entries(Page.CHAT).first() else emptyList()
+                                val recent = if (history) {
+                                    entries(Page.CHAT).firstOrNull()
+                                        ?: throw UserError("Não foi possível ler o histórico. Tente enviar sem incluí-lo.")
+                                } else emptyList()
                                 chat(config, text, recent)
                             }
                             store.log("user", text)
