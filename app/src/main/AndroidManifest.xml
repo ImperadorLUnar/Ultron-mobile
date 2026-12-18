@@ -9,7 +9,6 @@
     <queries>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
-        <intent><action android:name="android.speech.RecognitionService"/></intent>
     </queries>
     <application android:allowBackup="false" android:dataExtractionRules="@xml/data_rules" android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_core" android:label="Ultron Mobile" android:theme="@android:style/Theme.Material.NoActionBar">

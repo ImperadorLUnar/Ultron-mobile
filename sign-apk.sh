@@ -23,6 +23,11 @@ fi
 : "${SIGNING_PASSWORD:?Defina SIGNING_PASSWORD}"
 "$tools/apksigner" sign --ks "$SIGNING_FILE" --ks-key-alias ultron \
   --ks-pass env:SIGNING_PASSWORD --out "$out/Ultron-Mobile.apk" "$input"
+if [[ -n "${VOICE_TEST_APK:-}" ]]; then
+  "$tools/apksigner" sign --ks "$SIGNING_FILE" --ks-key-alias ultron \
+    --ks-pass env:SIGNING_PASSWORD --out "$out/VoiceTest.apk" "$VOICE_TEST_APK"
+  "$tools/apksigner" verify "$out/VoiceTest.apk"
+fi
 cd "$out"
 "$tools/apksigner" verify --verbose --print-certs Ultron-Mobile.apk
 "$tools/zipalign" -c -P 16 4 Ultron-Mobile.apk

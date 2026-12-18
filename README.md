@@ -27,7 +27,7 @@ Para solicitar alterações, use o Codex com este repositório selecionado. Cada
 | Ajustes → Personalidade | Define o estilo enviado em consultas à IA. A opção de fala usa uma voz local pt-BR. |
 | Registro | Exibe as últimas 100 ações, cancelamentos e falhas. O registro omite o conteúdo dos pedidos. |
 
-A voz requer um serviço de reconhecimento **no aparelho**, compatível com áudio fornecido pelo app e com o pacote pt-BR instalado. A disponibilidade depende do fabricante. Se o serviço falhar, use texto. O microfone não fica ativo em segundo plano. A animação usa a intensidade captada, o estado de processamento e os eventos da síntese de fala.
+O Ultron transcreve localmente com o Vosk e inclui o modelo de português no APK. Na primeira transcrição, o app extrai cerca de 54 MB de arquivos do modelo para seu armazenamento privado. A opção de ouvir respostas usa a voz pt-BR instalada no Android. O microfone só é ativado ao tocar em **Falar** ou ao gravar uma amostra de voz.
 
 Em **Ajustes → Cadastrar minha voz**, grave três frases em ambiente silencioso. O WeSpeaker calcula vetores de 256 dimensões localmente. As amostras precisam ser consistentes. A verificação usa similaridade de cosseno com limiar inicial 0,40. Esse valor não foi calibrado para um usuário específico. Quando há cadastro, uma amostra insuficiente ou rejeitada interrompe o pedido de voz. O perfil é opcional e não substitui a autenticação do Android. Há risco de rejeição, imitação e reprodução de gravações. Quem tem acesso ao aparelho desbloqueado ainda pode digitar e alterar ajustes.
 
@@ -59,7 +59,7 @@ O Worker aceita somente POST em `/v1/chat` com Bearer token e JSON. A cota é de
 
 ## Verificações automatizadas
 
-O Actions executa os testes do Worker no Node 24, SQL em SQLite e o teste de concorrência com Miniflare e D1 local. A saída HTTP dos provedores é controlada nos testes. O build com JDK 21 baixa e verifica o modelo, roda JUnit, Android Lint, monta a versão release e verifica assinatura e alinhamento de 16 KB. Outro job baixa o artefato, valida a soma, instala o APK no emulador Android 16 e confere se a atividade está em primeiro plano.
+O Actions executa os testes do Worker no Node 24, SQL em SQLite e o teste de concorrência com Miniflare e D1 local. A saída HTTP dos provedores é controlada nos testes. O build com JDK 21 baixa e verifica o modelo, roda JUnit, Android Lint, monta a versão release e verifica assinatura e alinhamento de 16 KB. Outro job baixa o artefato, valida a soma, instala o APK no emulador Android 16 e confere se a atividade está em primeiro plano. Os testes de voz reproduzem o caminho de transcrição com uma amostra PCM em português e verificam que silêncio não vira um comando.
 
 Para reproduzir em um ambiente de nuvem com Android SDK 36, Build Tools 35.0.0 e ANDROID_HOME configurado, execute na raiz do checkout.
 

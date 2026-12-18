@@ -3,27 +3,21 @@ package br.dev.ultron
 import ai.onnxruntime.*
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.media.*
-import android.os.Bundle
-import android.os.ParcelFileDescriptor
-import android.speech.*
 import kotlinx.coroutines.*
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.*
 
-private const val RATE = 16000
+internal const val VOICE_SAMPLE_RATE = 16_000
 
 @SuppressLint("MissingPermission")
 suspend fun record(level: (Float) -> Unit): ShortArray = withContext(Dispatchers.IO) {
     val mono = AudioFormat.CHANNEL_IN_MONO
     val encoding = AudioFormat.ENCODING_PCM_16BIT
-    val size = AudioRecord.getMinBufferSize(RATE, mono, encoding)
+    val size = AudioRecord.getMinBufferSize(VOICE_SAMPLE_RATE, mono, encoding)
     if (size < 1) throw UserError("Gravação em 16 kHz indisponível.")
-    val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, mono, encoding, max(size, 8000))
-    val pcm = ShortArray(RATE * 15)
+    val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, VOICE_SAMPLE_RATE, mono, encoding, max(size, 8000))
+    val pcm = ShortArray(VOICE_SAMPLE_RATE * 15)
     var position = 0
     var voiced = 0
     var lastSound = 0
@@ -40,9 +34,9 @@ suspend fun record(level: (Float) -> Unit): ShortArray = withContext(Dispatchers
                 voiced += count
                 lastSound = position
             }
-            if ((voiced > RATE / 4 && position - lastSound > RATE) || (voiced == 0 && position > 5*RATE)) break
+            if ((voiced > VOICE_SAMPLE_RATE / 4 && position - lastSound > VOICE_SAMPLE_RATE) || (voiced == 0 && position > 5*VOICE_SAMPLE_RATE)) break
         }
-        if (voiced < RATE / 4) throw UserError("Não ouvi a fala. Tente mais perto do microfone.")
+        if (voiced < VOICE_SAMPLE_RATE / 4) throw UserError("Não ouvi a fala. Tente mais perto do microfone.")
         pcm.copyOf(position)
     } finally {
         recorder.release()
@@ -69,54 +63,5 @@ fun embedding(context: Context, audio: ShortArray): FloatArray {
                 }
             }
         }
-    }
-}
-
-// Supply the captured sample to the system's local recognizer, never an HTTP service.
-suspend fun transcribe(context: Context, pcm: ShortArray): String = withContext(Dispatchers.Main) {
-    if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
-        throw UserError("Reconhecimento local indisponível. Instale a fala pt-BR no Android ou use texto.")
-    val result = CompletableDeferred<String>()
-    val engine = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-    val (read, write) = ParcelFileDescriptor.createPipe()
-    try {
-        engine.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(bundle: Bundle) {
-                val text = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (text.isNullOrBlank()) onError(SpeechRecognizer.ERROR_NO_MATCH) else result.complete(text)
-            }
-            override fun onError(code: Int) {
-                result.completeExceptionally(UserError("Falha de voz ($code). Confira o idioma pt-BR e o serviço local."))
-            }
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rms: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partial: Bundle?) {}
-            override fun onEvent(type: Int, params: Bundle?) {}
-        })
-        engine.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-        })
-        launch(Dispatchers.IO) {
-            runCatching {
-                ParcelFileDescriptor.AutoCloseOutputStream(write).use {
-                    val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-                    bytes.asShortBuffer().put(pcm)
-                    it.write(bytes.array())
-                }
-            }
-        }
-        withTimeoutOrNull(20000) { result.await() } ?: throw UserError("O serviço de voz local não respondeu.")
-    } finally {
-        engine.destroy()
-        read.close()
-        write.close()
     }
 }

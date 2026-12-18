@@ -6,3 +6,8 @@ OpenUltron-NOTICE.txt. Não há endosso ou associação com o projeto original.
 WeSpeaker team, voxceleb_resnet34_LM.onnx, modelo inalterado.
 https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
 CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+
+Transcrição local em português com Vosk API, Alpha Cephei Inc., Apache 2.0.
+https://github.com/alphacep/vosk-api
+Modelo vosk-model-small-pt-0.3 distribuído sem modificações, Apache 2.0.
+https://alphacephei.com/vosk/models
