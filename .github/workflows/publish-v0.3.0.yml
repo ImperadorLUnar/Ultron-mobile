@@ -1,0 +1,49 @@
+name: Publicar APK v0.3.0
+on:
+  push:
+    branches: [publicar-apk-v0.3.0]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      BUILD_RUN: '50320504586'
+      TESTED_COMMIT: '7ce5c1db859f34fe5d797f8234062ade5f5cb04a'
+    steps:
+      - name: Confirmar o resultado dos testes
+        run: |
+          gh api "repos/$REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.conclusion, .head_sha, .head_branch] | join(" ")' \
+            | grep -Fx "success $TESTED_COMMIT main"
+      - name: Baixar o APK já testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '50320504586'
+          pattern: Ultron-Mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Conferir o APK e publicar
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v0.3.0 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target "$TESTED_COMMIT" \
+            --title "Ultron Mobile v0.3.0" --notes-file - <<'NOTES'
+          Baixe **Ultron-Mobile.apk** nos arquivos abaixo. Se o Android indicar conflito de assinatura, preserve suas memórias e guarde o token do Worker antes de desinstalar a versão anterior. A desinstalação apaga os dados locais.
+
+          **Permissões → Configurar acessos** reúne os pedidos individuais do Android. Toque em **Apps** na tela inicial para editar exemplos.
+
+          - Adicione um contato em **Permissões → WhatsApp**. Para abrir uma conversa, diga “Abra a conversa com Ana no WhatsApp”. Para responder a uma notificação ativa, use o título exato em “Responda a Ana dizendo Cheguei”. Confira o destinatário e o texto antes de confirmar.
+          - Experimente “Pesquise violão no YouTube”, “Toque Imagine no Spotify” e “Resuma as notícias sobre tecnologia”. O Spotify pode exigir que você selecione a faixa.
+          - Use “Evento Dentista amanhã às 14:30”, “Alarme às sete e meia”, “Volume 40%” ou “Status da internet”.
+
+          [Guia de uso, limites e privacidade](https://github.com/ImperadorLUnar/Ultron-mobile/blob/v0.3.0/README.md)
+          NOTES
