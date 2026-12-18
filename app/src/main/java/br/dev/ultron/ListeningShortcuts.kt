@@ -38,7 +38,13 @@ class ListeningTile : TileService() {
         }
     }
 
+    // Only API 33 lacks startActivityAndCollapse(PendingIntent).
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Suppress("DEPRECATION")
+    private fun openOnAndroid13() {
+        if (Build.VERSION.SDK_INT == 33) startActivityAndCollapse(accessIntent())
+    }
+
     override fun onClick() {
         super.onClick()
         runCatching {
@@ -48,7 +54,7 @@ class ListeningTile : TileService() {
                 // Start a microphone FGS only from a visible activity.
                 if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(
                     PendingIntent.getActivity(this, 72, accessIntent(), PendingIntent.FLAG_IMMUTABLE))
-                else startActivityAndCollapse(accessIntent())
+                else openOnAndroid13()
             }
         }
     }
