@@ -1,0 +1,38 @@
+name: Publicar APK v0.1.0
+on:
+  push:
+    branches: [publicar-apk-v0.1.0]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Baixar o APK testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '50225907573'
+          name: Ultron-Mobile-4
+          path: dist
+      - name: Verificar e publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          cd dist
+          echo 'cb96332ddc8017d2386f5506b836d09210b27ebf44aa097912c9665cc43f73cd  Ultron-Mobile.apk' | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          gh release create v0.1.0 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target 733126a82aef779d97cfafb3c7d46c03e52cc7d7 \
+            --title "Ultron Mobile v0.1.0" --notes-file - <<'NOTES'
+          Baixe **Ultron-Mobile.apk** na lista de arquivos para instalar no Android. O APK suporta Android 13 a 16 em arm64-v8a e x86_64.
+
+          Este é o mesmo APK do [GitHub Actions](https://github.com/ImperadorLUnar/Ultron-mobile/actions/runs/50225907573), com instalação e abertura verificadas no emulador Android 16. O arquivo SHA256SUMS permite verificar o download.
+
+          O app abre em modo local. A conversa com IA requer a configuração de um Worker pessoal e das credenciais do provedor. Consulte o [guia de instalação e configuração](https://github.com/ImperadorLUnar/Ultron-mobile#readme).
+          NOTES
