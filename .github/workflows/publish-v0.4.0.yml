@@ -1,0 +1,50 @@
+name: Publicar APK v0.4.0
+on:
+  push:
+    branches: [publicar-apk-v0.4.0]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      BUILD_RUN: '50363608027'
+      TESTED_COMMIT: 'bda56996f9a3596c7b513ca448e89b75185f4332'
+    steps:
+      - name: Confirmar o resultado dos testes
+        run: |
+          gh api "repos/$REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.conclusion, .head_sha, .head_branch] | join(" ")' \
+            | grep -Fx "success $TESTED_COMMIT main"
+      - name: Baixar o APK já testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '50363608027'
+          pattern: Ultron-Mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Conferir o APK e publicar
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v0.4.0 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target "$TESTED_COMMIT" \
+            --title "Ultron Mobile v0.4.0" --notes-file - <<'NOTES'
+          Baixe **Ultron-Mobile.apk** nos arquivos abaixo. Se o Android indicar conflito de assinatura, preserve suas memórias e guarde o token do Worker antes de desinstalar a versão anterior. A desinstalação apaga os dados locais.
+
+          **Permissões → Central de Acessos do Ultron** reúne os controles. Ative só os que deseja usar. Para a escuta offline, grave “Ultron” três vezes e toque em **Ativar escuta**. Diga “Ultron”, aguarde o sinal e só então fale. O Android e a Realme UI podem encerrar a escuta. Depois de reiniciar, abra a notificação para reativar.
+
+          - Experimente “Baixa o brilho pra 25%, aumenta o volume da mídia e me diz quanto tenho de bateria e RAM”. Revise as operações antes de confirmar. Teste também “Onde estou?” e “Pesquise na web energia solar”.
+          - Mantenha a configuração do Gemini e da voz Fish Audio. Instale uma voz offline pt-BR para consultas privadas. O Worker precisa das rotas de ferramentas e pesquisa desta versão.
+          - “Responda a Ana dizendo Cheguei” exige uma notificação recente do WhatsApp e confirmação na tela. Para novas mensagens, confira o rascunho e envie no app de destino.
+          - A acessibilidade é opcional e se limita a quatro aplicativos. Não use o recurso em telas sensíveis.
+
+          [Guia pelo celular, permissões e testes](https://github.com/ImperadorLUnar/Ultron-mobile/blob/v0.4.0/README.md)
+          NOTES
