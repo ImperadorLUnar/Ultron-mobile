@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS quota (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    minute INTEGER NOT NULL,
+    requests INTEGER NOT NULL
+);
