@@ -9,6 +9,11 @@ const providers = new Map([
     url: 'https://openrouter.ai/api/v1/chat/completions',
     key: 'OPENROUTER_API_KEY', model: 'OPENROUTER_MODEL',
     fallback: 'openai/gpt-4o-mini'
+  }],
+  ['gemini', {
+    url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    key: 'GEMINI_API_KEY', model: 'GEMINI_MODEL',
+    fallback: 'gemini-3.5-flash-lite'
   }]
 ])
 

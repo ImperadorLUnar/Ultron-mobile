@@ -10,7 +10,7 @@ function fixture(t) {
   const db = new DatabaseSync(':memory:')
   db.exec(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'))
   t.after(() => db.close())
-  const env = { APP_TOKEN: token, NVIDIA_API_KEY: 'test-n', OPENROUTER_API_KEY: 'test-o',
+  const env = { APP_TOKEN: token, NVIDIA_API_KEY: 'test-n', OPENROUTER_API_KEY: 'test-o', GEMINI_API_KEY: 'test-g',
     DB: { prepare: sql => ({ bind: minute => ({ first: () => db.prepare(sql).get(minute) }) }) } }
   const send = (data = base, auth = token) => {
     const body = JSON.stringify(data)
@@ -38,15 +38,38 @@ test('autenticação e validação precedem o acesso externo', async t => {
 })
 test('destinos fixos, contexto filtrado e resposta somente de texto', async t => {
   const {send, calls} = fixture(t)
-  for (const provider of ['nvidia', 'openrouter']) {
-    const result = await send({...base, provider, extra:'private', context:[{role:'user',content:'Oi',secret:'private'}]})
+  const providers = [
+    ['nvidia', 'https://integrate.api.nvidia.com/v1/chat/completions', 'test-n', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
+    ['openrouter', 'https://openrouter.ai/api/v1/chat/completions', 'test-o', 'openai/gpt-4o-mini'],
+    ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'test-g', 'gemini-3.5-flash-lite']
+  ]
+  for (const [provider, endpoint, key, model] of providers) {
+    const result = await send({...base, provider, model:'untrusted-model', url:'https://example.org', extra:'private', context:[{role:'user',content:'Oi',secret:'private'}]})
     assert.deepEqual(await result.json(), {reply:'Bom dia!'})
     const [url, opts] = calls.at(-1)
-    assert.equal(new URL(url).host, provider === 'nvidia' ? 'integrate.api.nvidia.com' : 'openrouter.ai')
-    assert.equal(opts.headers.Authorization, provider === 'nvidia' ? 'Bearer test-n' : 'Bearer test-o')
+    assert.equal(url, endpoint)
+    assert.equal(opts.headers.Authorization, 'Bearer ' + key)
+    assert.equal(JSON.parse(opts.body).model, model)
+    assert.deepEqual(JSON.parse(opts.body).messages.slice(1), [
+      {role:'user', content:'Oi'}, {role:'user', content:'Olá'}
+    ])
     assert.ok(!opts.body.includes('private') && !opts.body.includes(token))
   }
 })
+test('Gemini só consulta o Google com chave configurada e aceita modelo definido no Worker', async t => {
+  const {env, send, calls} = fixture(t)
+  const input = {...base, provider: 'gemini'}
+  const key = env.GEMINI_API_KEY
+  delete env.GEMINI_API_KEY
+  assert.equal((await send(input)).status, 503)
+  assert.equal(calls.length, 0)
+
+  env.GEMINI_API_KEY = key
+  env.GEMINI_MODEL = 'gemini-3.8-flash'
+  assert.equal((await send(input)).status, 200)
+  assert.equal(JSON.parse(calls[0][1].body).model, 'gemini-3.8-flash')
+})
+
 test('SQL real limita chamadas, reinicia por minuto e não armazena texto', async t => {
   const {db, send, calls} = fixture(t)
   t.mock.method(Date, 'now', () => 60000)

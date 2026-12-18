@@ -47,6 +47,9 @@ O backend vem em arquivos. Para usá-lo, configure pelo painel da Cloudflare no 
 | --- | --- | --- | --- |
 | NVIDIA | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `NVIDIA_MODEL` |
 | OpenRouter | `OPENROUTER_API_KEY` | `openai/gpt-4o-mini` | `OPENROUTER_MODEL` |
+| Gemini | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` | `GEMINI_MODEL` |
+
+Para usar o Gemini, crie a chave no [Google AI Studio](https://aistudio.google.com/apikey), salve-a como **Secret** em **Variables and Secrets** no seu Worker e escolha **Gemini** nos Ajustes do Ultron. No campo **Token do Worker**, use o valor de `APP_TOKEN`.
 
 O Worker aceita somente POST em `/v1/chat` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
 

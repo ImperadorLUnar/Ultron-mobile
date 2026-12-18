@@ -115,15 +115,15 @@ jobs:
           sleep 6
           adb shell pidof br.dev.ultron.mobile
           adb shell dumpsys activity activities | grep -E "(mResumedActivity|topResumedActivity).*br.dev.ultron.mobile"
-      - name: Testar transcrição local em português
+      - name: Testar transcrição local e seleção do Gemini
         timeout-minutes: 3
         shell: bash
         run: |
           timeout 40 adb install VoiceTest.apk
           timeout 105 adb shell am instrument -w -r \
-            -e class br.dev.ultron.PortugueseVoiceTest \
+            -e class br.dev.ultron.PortugueseVoiceTest,br.dev.ultron.GeminiSettingsTest \
             br.dev.ultron.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee resultado-voz.txt
-          grep -F 'OK (2 tests)' resultado-voz.txt
+          grep -F 'OK (3 tests)' resultado-voz.txt
       - name: Diagnóstico do emulador
         if: always()
         run: |

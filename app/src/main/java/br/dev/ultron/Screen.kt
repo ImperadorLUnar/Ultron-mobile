@@ -179,6 +179,7 @@ fun UltronScreen(app: MainActivity) = with(app) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Settings(app: MainActivity) = with(app) {
     var p by remember(config) { mutableStateOf(config) }
@@ -192,9 +193,13 @@ private fun Settings(app: MainActivity) = with(app) {
         OutlinedTextField(p.token, { p = p.copy(token = it.trim()) }, Modifier.fillMaxWidth(), singleLine = true,
             visualTransformation = PasswordVisualTransformation(), label = { Text("Token do Worker") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((id, name) in listOf("nvidia" to "Nemotron", "openrouter" to "OpenRouter"))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((id, name) in listOf("nvidia" to "Nemotron", "openrouter" to "OpenRouter", "gemini" to "Gemini")) {
                 FilterChip(p.provider == id, { p = p.copy(provider = id) }, { Text(name) })
+            }
+        }
+        if (p.provider == "gemini") {
+            Text("No painel da Cloudflare, salve a chave do Google AI Studio como segredo GEMINI_API_KEY.", color = dim)
         }
         OutlinedTextField(p.personality, { p = p.copy(personality = it.take(500)) }, Modifier.fillMaxWidth(),
             label = { Text("Personalidade da IA") }, maxLines = 5)
