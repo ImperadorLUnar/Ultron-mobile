@@ -29,8 +29,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
       - uses: gradle/actions/setup-gradle@v4
       - name: Verificar modelo de voz
         run: bash fetch-model.sh
@@ -49,3 +48,31 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  android16:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ultron-Mobile-${{ github.run_number }}
+      - name: Instalar e abrir no Android 16
+        shell: bash
+        run: |
+          sha256sum -c SHA256SUMS
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image="system-images;android-36;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "$image"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          echo no | avdmanager create avd -n ultron -k "$image" --device pixel_6
+          emulator -avd ultron -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          trap 'adb logcat -d -b crash || true; tail -30 emulator.log; adb emu kill || true' EXIT
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install Ultron-Mobile.apk
+          adb shell am start -W -n br.dev.ultron.mobile/br.dev.ultron.MainActivity
+          sleep 6
+          adb shell pidof br.dev.ultron.mobile
+          adb shell dumpsys activity activities | grep -E "(mResumedActivity|topResumedActivity).*br.dev.ultron.mobile"
