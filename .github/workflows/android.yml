@@ -1,0 +1,51 @@
+name: Ultron Mobile APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Testar Worker e SQL
+        run: |
+          node worker/test.mjs
+          npm ci --prefix worker --ignore-scripts
+          node worker/runtime.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verificar modelo de voz
+        run: bash fetch-model.sh
+      - name: Testar e compilar
+        run: bash gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
+      - name: Assinar e verificar APK
+        env:
+          SIGNING_STORE_BASE64: ${{ secrets.SIGNING_STORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: bash sign-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ultron-Mobile-${{ github.run_number }}
+          path: |
+            dist/Ultron-Mobile.apk
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

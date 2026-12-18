@@ -3,7 +3,7 @@ const providers = new Map([
   ['nvidia', {
     url: 'https://integrate.api.nvidia.com/v1/chat/completions',
     key: 'NVIDIA_API_KEY', model: 'NVIDIA_MODEL',
-    fallback: 'nvidia/nemotron-3-nano-30b-a3b'
+    fallback: 'nvidia/nemotron-3.5-lightning-30b-a3b'
   }],
   ['openrouter', {
     url: 'https://openrouter.ai/api/v1/chat/completions',
@@ -56,8 +56,25 @@ export default {
     if (!await authorized(request, env.APP_TOKEN)) return fail(401)
     if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') return fail(415)
     const length = Number(request.headers.get('Content-Length'))
-    if (!length || length > 65536) return fail(413)
-    const data = await request.json().catch(() => null)
+    if (length > 65536) return fail(413)
+    if (!request.body) return fail(400)
+    let data
+    try {
+      const reader = request.body.getReader()
+      const decoder = new TextDecoder('utf-8', { fatal: true })
+      let size = 0, json = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > 65536) {
+          await reader.cancel()
+          return fail(413)
+        }
+        json += decoder.decode(value, { stream: true })
+      }
+      data = JSON.parse(json + decoder.decode())
+    } catch { return fail(400) }
     const provider = providers.get(data?.provider)
     const messages = provider && messagesFor(data)
     if (!messages) return fail(400)
@@ -69,7 +86,7 @@ export default {
     const timeout = setTimeout(() => abort.abort(), 50000)
     try {
       const response = await fetch(provider.url, {
-        method: 'POST', redirect: 'error', signal: abort.signal,
+        method: 'POST', redirect: 'manual', signal: abort.signal,
         headers: { Authorization: 'Bearer ' + env[provider.key], 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: env[provider.model] || provider.fallback, messages, max_tokens: 1536 })
       })

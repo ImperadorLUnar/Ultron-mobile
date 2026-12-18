@@ -11,3 +11,6 @@ node_modules/
 .cloudflare/
 .idea/
 *.onnx
+
+dist/
+*.p12

@@ -24,7 +24,7 @@ fun parseCommand(input: String): Command {
     fun match(pattern: String) = Regex(pattern).matchEntire(key)?.groupValues
     fun payload(prefix: String) = text.split(" ").drop(prefix.trim().count { it == ' ' } + 1).joinToString(" ")
     match("(abrir|abra) (.+)")?.let { return Command.Open(payload(it[1])) }
-    match("(ligar?|acender?|desligar?|apagar?) (?:a )?lanterna")?.let {
+    match("(ligar?|ligue|acender?|acenda|desligar?|desligue|apagar?|apague) (?:a )?lanterna")?.let {
         return Command.Torch(it[1].startsWith("li") || it[1].startsWith("ac"))
     }
     match("(?:(?:criar?|definir|crie) (?:um )?)?alarme (?:as |para )?(\\d{1,2})(?:[:h ](\\d{2}))?(?: horas?)?")?.let {

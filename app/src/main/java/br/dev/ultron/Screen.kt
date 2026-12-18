@@ -133,6 +133,10 @@ fun UltronScreen(app: MainActivity) = with(app) {
                                         else -> DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.at))
                                     }, color = if (mine) dim else mint, fontSize = 11.sp, letterSpacing = 1.sp)
                                     Text(entry.body, lineHeight = 22.sp)
+                                    if (entry.kind == "memory") TextButton({
+                                        draft = ("Considere esta memória: " + entry.body + "\n").take(3000)
+                                        go(Page.CHAT)
+                                    }) { Text("Usar no rascunho") }
                                 }
                             }
                         }

@@ -7,6 +7,8 @@ class CommandsTest {
     @Test fun portuguese() {
         assertEquals(Command.Open("Relógio"), parseCommand("Abra Relógio."))
         assertEquals(Command.Torch(true), parseCommand("Ligar a lanterna"))
+        assertEquals(Command.Torch(true), parseCommand("Ligue a lanterna"))
+        assertEquals(Command.Torch(false), parseCommand("Desligue a lanterna"))
         assertEquals(Command.Torch(false), parseCommand("Apagar lanterna"))
         assertEquals(Command.Alarm(7, 5), parseCommand("Crie um alarme às 7:05"))
         assertEquals(Command.Remind(120, "Ligar para João"), parseCommand("Me lembre em 2 horas de Ligar para João"))

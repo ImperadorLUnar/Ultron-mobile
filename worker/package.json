@@ -1,0 +1,6 @@
+{
+  "name": "ultron-worker", "private": true,
+  "dependencies": {
+    "miniflare": "4.20260730.0"
+  }
+}
