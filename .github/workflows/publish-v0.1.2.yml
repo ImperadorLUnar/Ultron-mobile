@@ -1,0 +1,45 @@
+name: Publicar APK v0.1.2
+on:
+  push:
+    branches: [publicar-apk-v0.1.2]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      BUILD_RUN: '50232949274'
+      TESTED_COMMIT: '8bffa10d23b36b6b005832bc46b195fdd653bec5'
+    steps:
+      - name: Confirmar o resultado dos testes
+        run: |
+          gh api "repos/$REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.conclusion, .head_sha, .head_branch] | join(" ")' \
+            | grep -Fx "success $TESTED_COMMIT main"
+      - name: Baixar o APK já testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '50232949274'
+          pattern: Ultron-Mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Conferir o APK e publicar
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v0.1.2 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target "$TESTED_COMMIT" \
+            --title "Ultron Mobile v0.1.2" --notes-file - <<'NOTES'
+          O Ultron agora permite escolher **Gemini** em Ajustes. O Worker usa Gemini 3.5 Flash-Lite por padrão.
+
+          Crie uma chave no [Google AI Studio](https://aistudio.google.com/apikey) e salve-a no Worker da Cloudflare como segredo `GEMINI_API_KEY`. No Ultron, mantenha o token de acesso ao Worker, selecione **Gemini** e salve os ajustes.
+
+          Baixe **Ultron-Mobile.apk** na lista de arquivos. Se a instalação anterior foi assinada com outra chave, copie suas memórias importantes e guarde a URL e o token do Worker antes de desinstalá-la. A desinstalação apaga os dados locais.
+          NOTES
