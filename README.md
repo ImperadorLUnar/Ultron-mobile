@@ -1,2 +1,81 @@
-# Ultron-mobile
-Ultron for mobile.
+# Ultron Mobile
+
+Ultron for mobile. Assistente pessoal em Kotlin e Jetpack Compose para Android 13 a 16, com alvo na API 36. O APK inclui as arquiteturas arm64-v8a e x86_64. A tela inicial funciona em modo local, sem cadastro, servidor ou chaves.
+
+## Instalação pelo celular
+
+1. Abra [Actions](https://github.com/ImperadorLUnar/Ultron-mobile/actions/workflows/android.yml) no navegador com sua conta GitHub. Se necessário, use a opção de site para computador.
+2. Abra uma execução verde e, em **Artifacts**, baixe **Ultron-Mobile**. Extraia o ZIP no app Arquivos. O artefato inclui o APK e o arquivo SHA256SUMS e fica disponível por 14 dias.
+3. Abra **Ultron-Mobile.apk**. Se solicitado pelo Android, autorize a instalação para o gerenciador de arquivos de confiança. Revogue a autorização após instalar. Mantenha o Play Protect ligado.
+4. Experimente **Ligar a lanterna**, toque em **Revisar** e confirme. A autorização da câmera permite controlar o flash. A câmera não captura imagens.
+
+Para solicitar alterações, use o Codex com este repositório selecionado. Cada envio para `main` aciona o [workflow](.github/workflows/android.yml). Para recompilar sem mudar o projeto, use **Run workflow**. O workflow não publica o Worker.
+
+**Assinatura e atualizações.** Sem os segredos de assinatura, cada execução gera uma chave temporária. O Android exige desinstalar a versão anterior para trocar de assinatura e isso apaga os dados locais, incluindo o perfil de voz. Antes de acumular memórias, configure uma chave estável se desejar preservar dados entre compilações. Em **Settings → Secrets and variables → Actions**, guarde o conteúdo em Base64 de um arquivo PKCS12 como `SIGNING_STORE_BASE64` e a senha como `SIGNING_PASSWORD`. Use o alias `ultron` e a mesma senha para a chave e o arquivo. Mantenha uma cópia privada e cifrada. Nunca inclua esses dados em um commit, issue ou mensagem.
+
+## Uso e limites
+
+| Pedido ou controle | O que acontece |
+| --- | --- |
+| Abra Calculadora | Procura um único app com esse nome no iniciador. Nomes ambíguos exigem outro pedido. |
+| Ligue a lanterna / Desligue a lanterna | Usa CameraManager após autorização. Depende do flash estar disponível. |
+| Alarme 07:30 | Envia o horário ao app Relógio. Confira e conclua no próprio Relógio. |
+| Lembrete em 15 min beber água | Agenda uma notificação por WorkManager. O Android pode atrasá-la. Aceita de 1 minuto a 30 dias. |
+| Ler notificações | Abre o acesso especial se faltar autorização. Repita o pedido após conceder. Exibe até oito notificações ativas elegíveis. |
+| Memorize prefiro café sem açúcar | Guarda a anotação até a exclusão dos dados. Em **Memórias**, use **Usar no rascunho** para incluir uma nota em uma nova pergunta. |
+| Falar | Grava após o toque por até 15 segundos. Uma pausa encerra a captura. Confira a transcrição antes de confirmar. |
+| Ajustes → Personalidade | Define o estilo enviado em consultas à IA. A opção de fala usa uma voz local pt-BR. |
+| Registro | Exibe as últimas 100 ações, cancelamentos e falhas. O registro omite o conteúdo dos pedidos. |
+
+A voz requer um serviço de reconhecimento **no aparelho**, compatível com áudio fornecido pelo app e com o pacote pt-BR instalado. A disponibilidade depende do fabricante. Se o serviço falhar, use texto. O microfone não fica ativo em segundo plano. A animação usa a intensidade captada, o estado de processamento e os eventos da síntese de fala.
+
+Em **Ajustes → Cadastrar minha voz**, grave três frases em ambiente silencioso. O WeSpeaker calcula vetores de 256 dimensões localmente. As amostras precisam ser consistentes. A verificação usa similaridade de cosseno com limiar inicial 0,40. Esse valor não foi calibrado para um usuário específico. Quando há cadastro, uma amostra insuficiente ou rejeitada interrompe o pedido de voz. O perfil é opcional e não substitui a autenticação do Android. Há risco de rejeição, imitação e reprodução de gravações. Quem tem acesso ao aparelho desbloqueado ainda pode digitar e alterar ajustes.
+
+O Android pode restringir o acesso a notificações de APKs instalados fora da loja e ocultar conteúdo sensível. O app respeita a decisão do sistema. A leitura só ocorre após o pedido confirmado. O texto fica em uma janela temporária, sem envio à IA, gravação em Room ou leitura em voz alta.
+
+## Ativar a IA quando quiser
+
+O backend vem em arquivos. Para usá-lo, configure pelo painel da Cloudflare no navegador do celular.
+
+1. Em **D1**, crie um banco pessoal e execute [schema.sql](worker/schema.sql) no console. A tabela mantém uma linha com o minuto e o total de consultas, sem conversas.
+2. Em **Workers & Pages**, crie um Worker em formato de módulo. Copie [index.mjs](worker/index.mjs) para o editor do Worker. Configure um vínculo **D1 database** chamado `DB` apontando para o banco criado.
+3. Em **Settings → Variables and Secrets**, configure como segredos `APP_TOKEN` e pelo menos uma das chaves abaixo. Gere um token aleatório exclusivo, por exemplo 64 caracteres hexadecimais em seu gerenciador de senhas. Não use uma chave do provedor como token.
+4. Publique o Worker. No Ultron, abra **Ajustes**, informe a origem HTTPS do Worker, sem caminho ou parâmetros, e o mesmo `APP_TOKEN`. Escolha o provedor e salve. Ao mudar a origem o campo do token é limpo.
+5. Envie uma pergunta e confira o destino na confirmação. Uma consulta pode gerar cobrança pelo provedor. Se o token for exposto, substitua-o na Cloudflare e no app.
+
+| Provedor | Segredo no Worker | Modelo padrão | Variável opcional |
+| --- | --- | --- | --- |
+| NVIDIA | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `NVIDIA_MODEL` |
+| OpenRouter | `OPENROUTER_API_KEY` | `openai/gpt-4o-mini` | `OPENROUTER_MODEL` |
+
+O Worker aceita somente POST em `/v1/chat` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
+
+## Privacidade e arquitetura
+
+- O [interpretador](app/src/main/java/br/dev/ultron/Commands.kt) classifica exclusivamente o pedido do usuário. [Ferramentas Android](app/src/main/java/br/dev/ultron/AndroidTools.kt) usam APIs do sistema e confirmação. Para ampliar o conjunto de ações, adicione um tipo de comando, o reconhecimento local, a permissão, a confirmação e testes. Respostas da IA nunca são reinterpretadas como comandos.
+- A [persistência](app/src/main/java/br/dev/ultron/Store.kt) usa AES-GCM com Android Keystore para o conteúdo das conversas, notas, registros, token, perfil vocal e lembretes. Room mantém tipos e horários em claro. Backup e transferência de dados do app são desativados. Apagar conversas e memórias preserva ajustes, registro, perfil e lembretes já agendados.
+- O chat envia ao Worker e ao provedor o texto confirmado e o estilo de resposta. A opção de contexto inclui até seis mensagens anteriores, inclusive de outro provedor se você tiver alternado. Áudio, perfil vocal, registro e lista de apps permanecem locais. O serviço remoto recebe metadados normais da conexão. Consulte as políticas de retenção dos provedores.
+- Os provedores compatíveis com Chat Completions são registrados em `providers` no Worker. Cada entrada fixa destino, segredo e modelo. Para incluir um provedor, adicione a opção correspondente na tela de ajustes e teste o roteamento.
+
+## Verificações automatizadas
+
+O Actions executa os testes do Worker no Node 24, SQL em SQLite e o teste de concorrência com Miniflare e D1 local. A saída HTTP dos provedores é controlada nos testes. O build com JDK 21 baixa e verifica o modelo, roda JUnit, Android Lint, monta a versão release e verifica assinatura e alinhamento de 16 KB. Outro job baixa o artefato, valida a soma, instala o APK no emulador Android 16 e confere se a atividade está em primeiro plano.
+
+Para reproduzir em um ambiente de nuvem com Android SDK 36, Build Tools 35.0.0 e ANDROID_HOME configurado, execute na raiz do checkout.
+
+```bash
+node worker/test.mjs
+npm ci --prefix worker --ignore-scripts
+node worker/runtime.test.mjs
+bash fetch-model.sh
+bash gradlew testDebugUnitTest lintDebug assembleRelease
+bash sign-apk.sh
+```
+
+Microfone, precisão do reconhecimento, flash, Relógio, notificações, atrasos de bateria e credenciais reais de IA exigem testes no dispositivo e nas contas do proprietário.
+
+## Origem e licenças
+
+A análise do [OpenUltron na revisão 997ff41](https://github.com/codeWithNitish01/OpenUltron/tree/997ff412572217bbee62c4a698f50a8ea821abe8) incluiu `cloud_router.py`, `assistant_tools.py`, `memory/service.py`, `voice_id.py`, LICENSE e NOTICE. Foram aproveitados os conceitos de separação de provedores e de validação de pedidos. A única adaptação de código do projeto é o processamento log-mel de voz, reescrito em Kotlin com FFT própria em [Speaker.kt](app/src/main/java/br/dev/ultron/Speaker.kt). Comandos de desktop, execução de shell, extração automática de fatos e liberação de voz em caso de erro foram excluídos.
+
+[Apache 2.0](app/src/main/assets/OpenUltron-LICENSE.txt) · [Avisos originais](app/src/main/assets/OpenUltron-NOTICE.txt) · [Créditos e modificações](app/src/main/assets/Attribution.txt). Os avisos originais são reproduzidos integralmente e incluem componentes que não fazem parte deste aplicativo. O [modelo WeSpeaker](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM) é usado sem modificações sob [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). O script de compilação verifica o SHA-256 antes de empacotá-lo.
