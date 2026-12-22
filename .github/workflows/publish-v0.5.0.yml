@@ -1,0 +1,50 @@
+name: Publicar APK v0.5.0
+on:
+  push:
+    branches: [publicar-apk-v0.5.0]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      BUILD_RUN: '51161276045'
+      TESTED_COMMIT: '02df1266bc64c00b2ab430c87c3fb7d096bd0e45'
+    steps:
+      - name: Confirmar o resultado dos testes
+        run: |
+          gh api "repos/$REPOSITORY/actions/runs/$BUILD_RUN" \
+            --jq '[.conclusion, .head_sha, .head_branch] | join(" ")' \
+            | grep -Fx "success $TESTED_COMMIT main"
+      - name: Baixar o APK já testado
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '51161276045'
+          pattern: Ultron-Mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Conferir o APK e publicar
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create v0.5.0 Ultron-Mobile.apk SHA256SUMS \
+            --repo "$REPOSITORY" --target "$TESTED_COMMIT" \
+            --title "Ultron Mobile v0.5.0" --notes-file - <<'NOTES'
+          Baixe **Ultron-Mobile.apk** nos arquivos abaixo. Se o Android indicar conflito de assinatura, preserve suas memórias e guarde o token do Worker antes de desinstalar a versão anterior. A desinstalação apaga os dados locais.
+
+          Grave o perfil em **Ajustes → Cadastrar minha voz** e a palavra “Ultron” em **Permissões**. Com voz reconhecida e aparelho desbloqueado, abertura de apps, brilho, volume e lanterna podem ser executados diretamente. O Android exige permissões próprias e pode bloquear a abertura de apps em segundo plano. Nesse caso, use o atalho da notificação.
+
+          - Experimente “Abra o mensageiro”, “Brilho em vinte e cinco por cento”, “Uso da RAM”, “Uso do armazenamento” e “Clima em Recife”. “Clima atual” usa a última cidade consultada.
+          - Associe um nome difícil de reconhecer a um aplicativo em **Permissões → Apelidos de voz para apps**.
+          - **Visão** permite enquadrar uma imagem da câmera ou compartilhar um quadro da tela. Revise a imagem e a pergunta antes de enviá-las ao Gemini.
+          - Ative a voz Fish Audio em Ajustes. Falas longas usam trechos antecipados. Se o serviço falhar, o texto fica disponível. Consultas privadas têm leitura local.
+
+          [Guia de uso e limites](https://github.com/ImperadorLUnar/Ultron-mobile/blob/v0.5.0/README.md)
+          NOTES
