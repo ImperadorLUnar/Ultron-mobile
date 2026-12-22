@@ -68,7 +68,9 @@ internal fun speechParts(text: String): List<String> {
             break
         }
         val edge = tail.take(limit)
-        val pause = Regex("""[.!?,]\s""").findAll(edge).lastOrNull()?.range?.last ?: -1
+        val boundaries = Regex("""[.!?,]\s""").findAll(edge)
+        val end = if (chunks.isEmpty()) boundaries.firstOrNull { it.range.last >= 40 } else boundaries.lastOrNull()
+        val pause = end?.range?.last ?: -1
         val cut = when {
             pause >= 40 -> pause
             edge.lastIndexOf(' ') > 0 -> edge.lastIndexOf(' ')
