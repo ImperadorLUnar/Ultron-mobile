@@ -14,8 +14,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPOSITORY: ${{ github.repository }}
-      BUILD_RUN: '51161276045'
-      TESTED_COMMIT: '02df1266bc64c00b2ab430c87c3fb7d096bd0e45'
+      BUILD_RUN: '51162121508'
+      TESTED_COMMIT: 'c038782fced00fa6186b44436606b78397e10fe4'
     steps:
       - name: Confirmar o resultado dos testes
         run: |
@@ -26,7 +26,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: '51161276045'
+          run-id: '51162121508'
           pattern: Ultron-Mobile-*
           merge-multiple: true
           path: dist
