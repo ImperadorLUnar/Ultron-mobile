@@ -58,20 +58,45 @@ private suspend fun Context.localVoice(text: String) {
     } finally { tts.stop(); tts.shutdown() }
 }
 
+internal fun speechParts(text: String): List<String> {
+    val chunks = mutableListOf<String>()
+    var tail = text.trim()
+    while (tail.isNotEmpty()) {
+        val limit = if (chunks.isEmpty()) 165 else 1000
+        if (tail.length <= limit) {
+            chunks += tail
+            break
+        }
+        val edge = tail.take(limit)
+        val pause = Regex("""[.!?,]\s""").findAll(edge).lastOrNull()?.range?.last ?: -1
+        val cut = when {
+            pause >= 40 -> pause
+            edge.lastIndexOf(' ') > 0 -> edge.lastIndexOf(' ')
+            edge.last().isHighSurrogate() -> limit - 1
+            else -> limit
+        }
+        chunks += tail.take(cut)
+        tail = tail.drop(cut).trimStart()
+    }
+    return chunks
+}
+
 suspend fun Context.narrate(p: Preferences, text: String, warning: (String) -> Unit) = withContext(Dispatchers.Main) {
-    for ((index, part) in text.chunked(1100).withIndex()) {
-        if (p.fish) {
-            try {
-                val bytes = withContext(Dispatchers.IO) { fishAudio(p, part) }
+    if (!p.fish) return@withContext localVoice(text)
+    val parts = speechParts(text)
+    if (parts.isEmpty()) return@withContext
+    try {
+        supervisorScope {
+            fun fetchPart(index: Int) = async(Dispatchers.IO) { fishAudio(p,parts[index]) }
+            var pending = fetchPart(0)
+            for (i in parts.indices) {
+                val bytes = pending.await()
+                if (i < parts.lastIndex) pending = fetchPart(i+1)
                 play(bytes)
-                continue
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                warning((if (e is UserError) e.message else "Fish Audio indisponível.").orEmpty() + " Tentando voz local.")
-                localVoice(text.substring(index * 1100))
-                break
             }
-        } else localVoice(part)
+        }
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) {
+        warning(if (e is UserError) "Fish Audio • " + e.message else "Fish Audio indisponível. Consulte o texto.")
     }
 }

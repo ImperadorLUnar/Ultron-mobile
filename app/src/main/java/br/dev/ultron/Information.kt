@@ -31,7 +31,7 @@ private fun <T> get(url: String, parse: (InputStream) -> T): T {
 
 private fun json(url: String) = get(url) { JSONObject(it.reader().readText()) }
 
-private fun weather(city: String): String {
+private fun weather(city: String): ToolResult {
     val locations = json("https://geocoding-api.open-meteo.com/v1/search?name=${encode(city)}&count=1&language=pt&countryCode=BR")
     val place = locations.optJSONArray("results")?.optJSONObject(0)
         ?: throw UserError("Cidade não encontrada. Diga, por exemplo, clima em Recife.")
@@ -49,8 +49,19 @@ private fun weather(city: String): String {
         in 95..99 -> "Trovoadas"
         else -> "Condições atuais"
     }
-    return "${place.getString("name")}, ${place.optString("admin1")}. $sky, ${now.getDouble("temperature_2m")} °C, " +
+    val answer = "${place.getString("name")}, ${place.optString("admin1")}. $sky, ${now.getDouble("temperature_2m")} °C, " +
         "sensação de ${now.getDouble("apparent_temperature")} °C. Open-Meteo, ${now.getString("time").substringAfter('T')} locais."
+    return success(answer,JSONObject().put("city",place.getString("name"))
+        .put("temp",now.getDouble("temperature_2m")).put("sky",sky))
+}
+
+suspend fun Store.weatherReport(command: Command.Weather): String = withContext(Dispatchers.IO) {
+    val city = command.city.ifBlank { weatherCity() }
+    if (city.isBlank()) throw UserError("Informe a cidade na primeira consulta. Diga clima em Recife, por exemplo.")
+    val result = weather(city)
+    saveCity(city)
+    log("local",dashboardText(result.message,listOf("weather" to result.data)))
+    result.message
 }
 
 fun headlines(stream: InputStream): String {
@@ -110,7 +121,7 @@ suspend fun Context.information(command: Command): String = when (command) {
             "Espaço livre de %.1f GB. RAM disponível de %.1f GB em %.1f GB.".format(
                 brazil, gb, memory.availMem / 1e9, memory.totalMem / 1e9)
     }
-    is Command.Weather -> withContext(Dispatchers.IO) { weather(command.city) }
+    is Command.Weather -> withContext(Dispatchers.IO) { weather(command.city).message }
     is Command.News -> withContext(Dispatchers.IO) {
         val query = encode((command.topic + " when:1d").trim())
         val path = if (command.topic.isBlank()) "rss?" else "rss/search?q=$query&"

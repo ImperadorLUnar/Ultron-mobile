@@ -94,14 +94,7 @@ suspend fun Activity.execute(command: Command, store: Store): String = when (com
     is Command.Volume -> mediaVolume(command.percent)
     Command.Network -> connectionInfo()
     Command.InternetPanel, Command.Bluetooth -> openPanel(command == Command.InternetPanel)
-    is Command.Torch -> {
-        val manager = getSystemService(CameraManager::class.java)
-        val camera = manager.cameraIdList.firstOrNull {
-            manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: throw UserError("Este aparelho não tem flash disponível.")
-        manager.setTorchMode(camera, command.on)
-        if (command.on) "Lanterna ligada." else "Lanterna desligada."
-    }
+    is Command.Torch -> toggleFlash(command.on)
     is Command.Alarm -> {
         startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, command.hour)
@@ -124,4 +117,14 @@ suspend fun Activity.execute(command: Command, store: Store): String = when (com
     }
     Command.Notifications -> UltronNotificationListenerService.read(this)
     else -> information(command)
+}
+
+fun Context.toggleFlash(on: Boolean): String {
+    if (!granted(Manifest.permission.CAMERA)) throw UserError("Ative Câmera em Permissões.")
+    val manager = getSystemService(CameraManager::class.java)
+    val camera = manager.cameraIdList.firstOrNull {
+        manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+    } ?: throw UserError("Este aparelho não tem flash disponível.")
+    manager.setTorchMode(camera,on)
+    return if (on) "Lanterna ligada." else "Lanterna desligada."
 }

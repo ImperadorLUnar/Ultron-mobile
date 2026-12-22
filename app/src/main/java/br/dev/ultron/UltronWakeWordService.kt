@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 
 class UltronWakeWordService : Service() {
     companion object {
+        val level = MutableStateFlow(0f)
         val state = MutableStateFlow("")
         val phase = MutableStateFlow(ListeningState.IDLE)
         val userPaused = MutableStateFlow(false)
@@ -181,12 +182,14 @@ class UltronWakeWordService : Service() {
         val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
         try { tone.startTone(ToneGenerator.TONE_PROP_BEEP, 130); delay(180) } finally { tone.release() }
         show("Ouvindo comando", ListeningState.CAPTURING_COMMAND)
-        val pcm = microphone.withLock { record({ busy() }) {} }
+        val pcm = microphone.withLock { record({ busy() }) { level.value = it } }
+        var verified = false
         val text = try {
             show("Processando", ListeningState.THINKING)
             withContext(Dispatchers.Default) {
                 store.owner()?.let {
                     if (!Speaker.matches(it, embedding(this@UltronWakeWordService, pcm))) throw UserError("Voz não reconhecida.")
+                    verified = true
                 }
             }
             transcribe(this, pcm).take(3000)
@@ -204,7 +207,22 @@ class UltronWakeWordService : Service() {
                 repeat(120) { if (awaiting == null) return; delay(500) }
             } finally { awaiting = null; proposed = null }
         }
+        if (visualCommand(text) != null) return review(null)
         val local = ToolRouter.local(text,command)
+        if (verified && command is Command.Torch && !lock.isDeviceLocked && !busy()) {
+            show("Executando",ListeningState.EXECUTING_ACTION)
+            store.log("audit", command.label + " • voz verificada")
+            val result = try { toggleFlash(command.on) } catch (_: Exception) {
+                store.log("audit", command.label + " • bloqueado")
+                return review(null)
+            }
+            store.log("local",result)
+            if (p.speak && !busy()) {
+                show("Falando",ListeningState.SPEAKING_RESPONSE)
+                narrate(p,result) { show(it) }
+            }
+            return
+        }
         val chat = local == null && command == Command.Chat
         if (local == null && (!command.direct(p.provider) ||
                 chat && (lock.isDeviceLocked || !store.enrolled() || p.origin.isBlank()) ||
@@ -213,28 +231,39 @@ class UltronWakeWordService : Service() {
         val routed = if (chat) withContext(Dispatchers.IO) { planOrChat(p,text,emptyList()) }
             else Routed(calls = local.orEmpty())
         val plan = routed.calls
-        if (plan.any { !it.readOnly || lock.isDeviceLocked && it.text("category") != "battery" })
+        val direct = verified && local != null && plan.all { it.voiceAllowed }
+        if (plan.any { (!it.readOnly && !direct) || lock.isDeviceLocked && it.text("category") != "battery" })
             return review(plan)
         if (busy()) return
         show("Executando", ListeningState.EXECUTING_ACTION)
         val answer = when {
             plan.isNotEmpty() -> {
                 val executor = DeviceActionExecutor(this,PublicSearch(p))
-                val results = ToolRouter.validate(plan).map { executor.execute(it).message }
-                results.joinToString(" ").also { store.log("local",it) }
+                val results = mutableListOf<String>()
+                val readings = mutableListOf<Pair<String,org.json.JSONObject>>()
+                for (action in ToolRouter.validate(plan)) {
+                    if (busy()) return
+                    val approval = if (direct) Approval(action,byVoice=true) else null
+                    val result = executor.execute(action,approval)
+                    results += result.message
+                    if (result.status == "ok") readings += action.reading() to result.data
+                    if (result.status != "ok") break
+                }
+                results.joinToString(" ").also { store.log("local",dashboardText(it,readings)) }
             }
             chat -> {
                 store.log("user",text)
                 store.log("assistant",routed.answer)
                 routed.answer
             }
+            command is Command.Weather -> store.weatherReport(command)
             else -> information(command).also { store.log("local", it) }
         }
         store.log("audit", "Escuta • concluído")
         val safeLocked = command in listOf(Command.Time,Command.ScreenOn,Command.Battery)
         if (p.speak && !busy() && (safeLocked || !lock.isDeviceLocked)) {
             show("Falando", ListeningState.SPEAKING_RESPONSE)
-            narrate(if (plan.isNotEmpty()) p.copy(fish = false) else p, answer) { show(it) }
+            narrate(p, answer) { show(it) }
         } else {
             show("Resposta disponível no Ultron")
             delay(2500)

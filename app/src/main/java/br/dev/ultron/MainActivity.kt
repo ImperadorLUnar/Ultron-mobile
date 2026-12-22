@@ -26,6 +26,7 @@ enum class Page { CHAT, SETTINGS, AUDIT, MEMORY, VOICE, ACCESS }
 data class Confirmation(val title: String, val detail: String, val offerSummary: Boolean = false, val clearOnStop: Boolean = false, val perform: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
+    val visual = VisualInput(this)
     val store by lazy { Store.get(this) }
     var config by mutableStateOf(Preferences())
     var page by mutableStateOf(Page.CHAT)
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppLaunch.visible = java.lang.ref.WeakReference(this)
         accessRevision++
         lifecycleScope.launch {
             yield()
@@ -131,7 +133,8 @@ class MainActivity : ComponentActivity() {
         page = Page.CHAT
         draft = request
         val command = parseCommand(request)
-        if (plan != null) reviewPlan(plan,command)
+        if (visualCommand(request) != null) review()
+        else if (plan != null) reviewPlan(plan,command)
         else if (command != Command.Chat && command != Command.Invalid && !command.direct(config.provider)) {
             review()
         } else notice = "Confira a transcrição e toque em Enviar."
@@ -283,7 +286,16 @@ class MainActivity : ComponentActivity() {
         narration?.start()
     }
 
+    override fun onPause() {
+        if (AppLaunch.visible.get() === this) AppLaunch.visible.clear()
+        super.onPause()
+    }
+
     override fun onStop() {
+        visual.camera = false
+        visual.result = ""
+        visual.question = ""
+        if (ScreenShare.frame.value != null) ScreenShare.clear()
         micJob?.cancel()
         sensitive = ""
         screenPreview = ""
@@ -298,7 +310,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun permission(name: String?, action: () -> Unit) {
+    internal fun permission(name: String?, action: () -> Unit) {
         if (name == null || checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED) action()
         else { requested = name; markAsked(name); afterGrant = action; request.launch(name) }
     }
@@ -357,6 +369,7 @@ class MainActivity : ComponentActivity() {
         pending = Confirmation("Apagar conversas e memórias?", "Mantém o registro de ações, o perfil de voz e os lembretes agendados.") {
             runTask("Limpeza") {
                 store.dao.clearPersonal()
+                store.saveCity("")
                 audit("Conversas e memórias apagadas")
                 draft = ""
                 page = Page.CHAT
@@ -383,7 +396,7 @@ class MainActivity : ComponentActivity() {
                 val audio = UltronWakeWordService.microphone.withLock { record({ inCall(getSystemService(android.media.AudioManager::class.java).mode) }) { amplitude = it } }
                 try {
                     status = "Processando"
-                    withContext(Dispatchers.Default) {
+                    val verified = withContext(Dispatchers.Default) {
                         val owner = store.owner()
                         if (enroll || owner != null) {
                             val vector = embedding(this@MainActivity, audio)
@@ -401,11 +414,12 @@ class MainActivity : ComponentActivity() {
                                 throw UserError("A voz não corresponde ao perfil. Pedido bloqueado.")
                             }
                         }
+                        owner != null && !enroll
                     }
                     if (!enroll) {
                         draft = transcribe(this@MainActivity, audio).take(3000)
                         status = ""
-                        review()
+                        review(verified)
                     }
                 } finally { audio.fill(0) }
             }
@@ -464,14 +478,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun review() {
+    fun review(verified: Boolean = false) {
         val text = draft.trim()
+        when (visualCommand(text)) {
+            "camera" -> { draft = ""; visual.startCamera(); return }
+            "screen" -> { draft = ""; visual.startScreen(); return }
+        }
         val command = parseCommand(text)
         if (containsSecret(text)) {
             notice = "Por segurança, remova senhas, tokens e códigos do pedido."
             return
         }
-        ToolRouter.local(text,command)?.let { reviewPlan(it,command); return }
+        ToolRouter.local(text,command)?.let { reviewPlan(it,command,verified); return }
         if (command == Command.Notifications && !listenerGranted()) {
             offerAccess("NOTIFICATION_ACCESS", "Ative Ler notificações na Central de Acessos.")
             return
@@ -526,6 +544,10 @@ class MainActivity : ComponentActivity() {
                             store.log("assistant", reply)
                             if (config.speak) say(reply)
                         }
+                        is Command.Weather -> {
+                            val result = store.weatherReport(command)
+                            if (config.speak) say(result)
+                        }
                         is Command.News -> {
                             val result = briefing(command, config, history)
                             store.log("local", result.screen)
@@ -544,7 +566,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (command.direct(config.provider)) {
+        if (command.direct(config.provider) || (verified && command is Command.Torch)) {
             val include = command == Command.Chat && nextHistory
             nextHistory = false
             action.perform(include)

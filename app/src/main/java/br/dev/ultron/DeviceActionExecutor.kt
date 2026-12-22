@@ -2,15 +2,12 @@ package br.dev.ultron
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.*
-import org.json.JSONArray
-import org.json.JSONObject
 
 data class Approval(val call: ToolCall, val reply: ReplyTarget? = null, val number: String? = null,
-                    val created: Long = SystemClock.elapsedRealtime())
+                    val created: Long = SystemClock.elapsedRealtime(), val byVoice: Boolean = false)
 
 class DeviceActionExecutor(private val context: Context, private val web: WebSearchProvider) {
     private val controls = DeviceControls(context)
@@ -22,7 +19,7 @@ class DeviceActionExecutor(private val context: Context, private val web: WebSea
         "set_volume" to { c, _ -> controls.volume(c) },
         "get_current_location" to { _, _ -> foreground().locate() },
         "web_search" to { c, _ -> web.search(c.text("query")) },
-        "open_app" to { c, _ -> launch(c.text("app_name")) },
+        "open_app" to { c, _ -> AppLaunch.open(context,c.text("app_name")) },
         "send_message" to { c, approval -> send(c,requireNotNull(approval)) },
         "interact_with_app" to { c, _ -> assisted(c,c.text("app_name")) }
     )
@@ -38,9 +35,11 @@ class DeviceActionExecutor(private val context: Context, private val web: WebSea
             return failure("LOCKED","Desbloqueie o aparelho para continuar.")
         if (!call.readOnly && (approval?.call != call || SystemClock.elapsedRealtime() - approval.created !in 0..90_000L))
             return ToolResult("confirmation_required",call.preview())
+        val byVoice = approval?.byVoice == true
+        if (byVoice && !call.voiceAllowed) return failure("DENIED","Revise a ação no Ultron.")
         val result = try {
-            store.log("audit",call.name + if (call.readOnly) " • consulta" else " • autorizado")
-            if (!call.readOnly) foreground()
+            store.log("audit",call.name + if (call.readOnly) " • consulta" else if (byVoice) " • voz verificada" else " • autorizado")
+            if (!call.readOnly && (!byVoice || context !is UltronWakeWordService)) foreground()
             if (!call.readOnly && context.getSystemService(KeyguardManager::class.java).isDeviceLocked)
                 throw UserError("Desbloqueie o aparelho.")
             registry.getValue(call.name)(call,approval)
@@ -50,30 +49,6 @@ class DeviceActionExecutor(private val context: Context, private val web: WebSea
         catch (_: Exception) { failure("FAILED","A ferramenta não respondeu. Revise as permissões e tente novamente.") }
         runCatching { store.log("audit",call.name + " • " + (result.error ?: result.status)) }
         return result
-    }
-
-    private suspend fun launch(name: String): ToolResult {
-        val activity = foreground()
-        val pm = context.packageManager
-        val alias = Target.find(name)?.appId ?: ScreenPolicy.resolve(name)
-        val list = withContext(Dispatchers.IO) {
-            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
-                .filter { it.enabled && it.packageName != context.packageName }
-                .map { pm.getApplicationLabel(it).toString() to it.packageName }
-                .map { it to if (it.second == alias) -1 else distance(name, it.first) }.sortedBy { it.second }.map { it.first }
-                .asSequence().filter { pm.getLaunchIntentForPackage(it.second) != null }.take(5).toList()
-        }
-        val matches = list.filter { normalized(it.first) == normalized(name) }
-        val choice = list.firstOrNull { it.second == alias } ?: matches.singleOrNull()
-        if (choice == null) {
-            val names = list.map { it.first }.distinct()
-            val reason = if (matches.size > 1) "Há nomes repetidos." else "Não encontrei esse aplicativo."
-            return ToolResult("error",reason + if (names.isEmpty()) "" else " Sugestões: " + names.joinToString(),
-                JSONObject().put("suggestions",JSONArray(names)), "APP_NOT_FOUND")
-        }
-        val intent = pm.getLaunchIntentForPackage(choice.second)
-        return if (intent != null && activity == foreground() && activity.tryOpen(intent)) success("Abertura solicitada.")
-            else failure("APP_UNAVAILABLE","O Android não conseguiu abrir o aplicativo.")
     }
 
     private suspend fun send(c: ToolCall, approval: Approval): ToolResult {

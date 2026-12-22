@@ -6,7 +6,8 @@ data class ToolCall(val name: String, val args: Map<String, Any> = emptyMap()) {
     fun text(key: String) = args[key] as? String ?: ""
     fun number(key: String) = args[key] as? Int
     val readOnly get() = name == "get_device_status"
-    val privateResult get() = name != "web_search"
+    val voiceAllowed get() = readOnly || name in setOf("open_app","set_brightness","set_volume")
+    val privateResult get() = name in setOf("get_current_location","send_message","interact_with_app")
     fun valid(): Boolean {
         if (args.values.any { it is String && (it.length > 1000 || it.any(Char::isISOControl)) }) return false
         fun only(vararg keys: String) = args.keys.all { it in keys }
@@ -89,6 +90,8 @@ object ToolRouter {
 
     fun local(raw: String, command: Command): List<ToolCall>? {
         val s = normalized(raw.trim()).removePrefix("ultron").trimStart(',', ' ').trimEnd('.', '?', '!')
+        if (s in setOf("uso da ram","uso de ram","uso da memoria ram","quanto de ram estou usando","uso da memoria")) return listOf(status("ram"))
+        if (s in setOf("uso do armazenamento","uso de armazenamento","espaco usado","memoria interna")) return listOf(status("storage"))
         val app = "(whatsapp|mensageiro|telegram|youtube|spotify)"
         Regex("""(?:leia a tela|ler tela|role para cima|role para baixo|voltar|inicio|recentes) (?:no|do) $app""").matchEntire(s)?.let {
             val op = when {

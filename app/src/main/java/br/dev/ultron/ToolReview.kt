@@ -9,13 +9,17 @@ fun MainActivity.offerAccess(code: String, reason: String) {
     if (config.speak) say(reason, localOnly = true)
 }
 
-fun MainActivity.reviewPlan(calls: List<ToolCall>, original: Command) {
+fun MainActivity.reviewPlan(calls: List<ToolCall>, original: Command, verified: Boolean = false) {
     stopSpeech()
     runTask("Revisar ações") {
         requireUnlocked()
         val plan = ToolRouter.validate(calls)
         if (plan.all { it.readOnly }) {
             runPlan(plan, emptyList())
+            return@runTask
+        }
+        if (verified && plan.all { it.voiceAllowed }) {
+            runPlan(plan,plan.map { Approval(it,byVoice=true) })
             return@runTask
         }
         val first = plan.first()
@@ -58,6 +62,7 @@ private suspend fun MainActivity.runPlan(plan: List<ToolCall>, approvals: List<A
     requireUnlocked()
     val executor = DeviceActionExecutor(this,PublicSearch(config))
     val answers = mutableListOf<String>()
+    val readings = mutableListOf<Pair<String,org.json.JSONObject>>()
     for ((index,call) in plan.withIndex()) {
         val result = executor.execute(call,approvals.getOrNull(index))
         if (result.status != "ok") {
@@ -71,12 +76,13 @@ private suspend fun MainActivity.runPlan(plan: List<ToolCall>, approvals: List<A
             draft = ""
             return
         }
+        readings += call.reading() to result.data
         answers += result.message
     }
     draft = ""
     val answer = answers.joinToString("\n")
     if (plan.first().name == "get_current_location") sensitive = answer
-    else store.log("local",answer)
+    else store.log("local",dashboardText(answer,readings))
     if (config.speak) say(answer,plan.any { it.privateResult })
 }
 

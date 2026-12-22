@@ -159,3 +159,25 @@ test('web answers require public sources', async t => {
   candidate.groundingMetadata = {groundingChunks:[{web:{title:'Fonte',uri:'https://example.org/'}}]}
   assert.equal((await (await post()).json()).sources[0].title,'Fonte')
 })
+
+test('visão exige autenticação e separa a imagem de histórico e ferramentas', async t => {
+  const {env,calls} = fixture(t)
+  const image = Buffer.concat([Buffer.from([255,216,255]), Buffer.alloc(60000), Buffer.from([255,217])]).toString('base64')
+  const view = (jpeg,key=token) => worker.fetch(new Request('https://example.org/v1/vision',{
+    method:'POST', headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    body:JSON.stringify({image:jpeg,question:'O que vê?',context:['private'],tools:['open_app']})
+  }),env)
+  assert.equal((await view(image,'wrong')).status,401)
+  assert.equal((await view('bad')).status,400)
+  assert.equal((await view(image.repeat(20))).status,413)
+  assert.equal(calls.length,0)
+  const answer = {candidates:[{content:{parts:[{text:'Azul'}]}}]}
+  globalThis.fetch.mock.mockImplementation(async (url,options) => {
+    const body = JSON.parse(options.body)
+    assert.equal(body.contents[0].parts[1].inlineData.data,image)
+    assert.equal(body.tools,undefined)
+    assert.ok(!options.body.includes('private'))
+    return Response.json(answer)
+  })
+  assert.deepEqual(await (await view(image)).json(),{reply:'Azul'})
+})

@@ -36,7 +36,7 @@ suspend fun record(interrupted: () -> Boolean = { false }, level: (Float) -> Uni
                 voiced += count
                 lastSound = position
             }
-            if ((voiced > VOICE_SAMPLE_RATE / 4 && position - lastSound > VOICE_SAMPLE_RATE) || (voiced == 0 && position > 5*VOICE_SAMPLE_RATE)) break
+            if ((voiced > VOICE_SAMPLE_RATE / 4 && position - lastSound > VOICE_SAMPLE_RATE * 4 / 5) || (voiced == 0 && position > 5*VOICE_SAMPLE_RATE)) break
         }
         if (voiced < VOICE_SAMPLE_RATE / 4) throw UserError("Não ouvi a fala. Tente mais perto do microfone.")
         pcm.copyOf(position)
@@ -54,16 +54,22 @@ fun embedding(context: Context, audio: ShortArray): FloatArray {
     if (sound < 36) throw UserError("Fala curta demais para verificar a voz. Use uma frase completa.")
     val features = Speaker.features(audio)
     val env = OrtEnvironment.getEnvironment()
-    val model = context.assets.open("voice.onnx").use { it.readBytes() }
-    OrtSession.SessionOptions().use { options ->
-        options.setIntraOpNumThreads(2)
-        env.createSession(model, options).use { session ->
-            val shape = longArrayOf(1, features.size.toLong() / 80, 80)
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(features), shape).use { input ->
-                session.run(mapOf("feats" to input)).use { output ->
-                    return Speaker.unit((output[0].value as Array<*>)[0] as FloatArray)
-                }
-            }
+    val shape = longArrayOf(1, features.size.toLong() / 80, 80)
+    OnnxTensor.createTensor(env, FloatBuffer.wrap(features), shape).use { input ->
+        SpeakerModel.load(context).run(mapOf("feats" to input)).use { output ->
+            return Speaker.unit((output[0].value as Array<*>)[0] as FloatArray)
+        }
+    }
+}
+
+private object SpeakerModel {
+    private var session: OrtSession? = null
+    @Synchronized fun load(context: Context): OrtSession {
+        session?.let { return it }
+        val model = context.assets.open("voice.onnx").use { it.readBytes() }
+        return OrtSession.SessionOptions().use { options ->
+            options.setIntraOpNumThreads(2)
+            OrtEnvironment.getEnvironment().createSession(model,options).also { session = it }
         }
     }
 }

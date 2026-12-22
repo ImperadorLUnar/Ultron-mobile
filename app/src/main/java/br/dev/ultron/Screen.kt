@@ -26,9 +26,9 @@ import java.util.Date
 import kotlin.math.*
 
 private val mint = Color(0xFF6AF4D9)
-private val panel = Color(0xFF12232D)
+private val panel = Color(0xFF101E32)
 private val dim = Color(0xFFA0B7C4)
-private val bg = Color(0xFF060E16)
+private val bg = Color(0xFF060B16)
 
 @Composable
 private fun Core(app: MainActivity, modifier: Modifier) {
@@ -36,7 +36,8 @@ private fun Core(app: MainActivity, modifier: Modifier) {
     val busy = app.status.isNotEmpty() || phase !in setOf(ListeningState.IDLE,ListeningState.LISTENING_HOTWORD)
     val rotation by rememberInfiniteTransition(label = "core").animateFloat(
         0f, 360f, infiniteRepeatable(tween(12000, easing = LinearEasing)), label = "orbit")
-    val level by animateFloatAsState(app.amplitude, tween(80), label = "microphone")
+    val wakeLevel by UltronWakeWordService.level.collectAsStateWithLifecycle()
+    val level by animateFloatAsState(max(wakeLevel,app.amplitude), tween(80), label = "microphone")
     Canvas(modifier) {
         val r = size.minDimension * .39f
         val pulse = sin(rotation * PI / 180 * if (busy || app.speaking) 12 else 3).toFloat()
@@ -101,6 +102,7 @@ fun UltronScreen(app: MainActivity) = with(app) {
                 if (notice.isNotEmpty()) Text(notice, color = Color(0xFFFFCC93), fontSize = 14.sp,
                     modifier = Modifier.padding(bottom = 8.dp))
                 Correction(app)
+                VisionPanel(app)
                 when (page) {
                     Page.ACCESS -> Access(app, listening)
                     Page.SETTINGS -> Settings(app)
@@ -113,6 +115,7 @@ fun UltronScreen(app: MainActivity) = with(app) {
                             BoxWithConstraints(Modifier.weight(if (rows.isEmpty()) .9f else .42f).fillMaxWidth()) {
                                 Core(app, Modifier.align(Alignment.Center).size(minOf(280.dp, maxHeight)))
                             }
+                            VoiceTrace(app)
                             Text(status.ifEmpty {
                                 if (speaking) "Falando" else if (config.origin.isBlank()) "Modo local" else config.provider
                             }.uppercase(), color = mint, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
@@ -124,9 +127,9 @@ fun UltronScreen(app: MainActivity) = with(app) {
                             contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (rows.isEmpty()) item {
                                 if (chat) {
-                                    Text("Como posso ajudar?", fontSize = 24.sp, fontWeight = FontWeight.Medium)
-                                    Text("Experimente um comando local", color = dim, modifier = Modifier.padding(vertical = 6.dp))
-                                    listOf("Ligar a lanterna", "Alarme 07:30", "Lembrete em 15 min beber água").forEach {
+                                    Text("O que deseja consultar?", fontSize = 23.sp, fontWeight = FontWeight.Medium)
+
+                                    listOf("Uso da RAM", "Uso do armazenamento", "Clima atual").forEach {
                                         SuggestionChip({ draft = it }, { Text(it) }, enabled = idle)
                                         Spacer(Modifier.height(2.dp))
                                     }
@@ -136,14 +139,15 @@ fun UltronScreen(app: MainActivity) = with(app) {
                                 val mine = entry.kind == "user"
                                 Column(Modifier.fillMaxWidth().padding(start = if (mine) 38.dp else 0.dp,
                                     end = if (mine) 0.dp else 14.dp)
-                                    .background(if (mine) Color(0xFF113333) else panel, RoundedCornerShape(18.dp)).padding(14.dp)) {
+                                    .border(1.dp,if(mine) mint.copy(.23f) else Color(0xFF233854),RoundedCornerShape(18.dp))
+                                    .background(if (mine) Color(0xFF133A40) else panel, RoundedCornerShape(18.dp)).padding(14.dp)) {
                                     Text(when (entry.kind) {
                                         "user" -> "VOCÊ"
                                         "assistant" -> "ULTRON"
                                         "local" -> "ANDROID"
                                         else -> DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.at))
                                     }, color = if (mine) dim else mint, fontSize = 11.sp, letterSpacing = 1.sp)
-                                    Text(entry.body, lineHeight = 22.sp)
+                                    ResultBody(entry)
                                     if (entry.kind == "memory") TextButton({
                                         draft = ("Considere esta memória: " + entry.body + "\n").take(3000)
                                         go(Page.CHAT)
@@ -154,10 +158,18 @@ fun UltronScreen(app: MainActivity) = with(app) {
                         if (chat) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton({ go(Page.ACCESS) }, enabled = idle) { Text("Permissões") }
+                                var menu by remember { mutableStateOf(false) }
+                                Box {
+                                    TextButton({ menu = true },enabled=idle) { Text("Visão") }
+                                    DropdownMenu(expanded=menu,onDismissRequest={ menu = false }) {
+                                        DropdownMenuItem(text={ Text("Ver pela câmera") },onClick={ menu=false; visual.startCamera() })
+                                        DropdownMenuItem(text={ Text("Compartilhar tela • 6 s") },onClick={ menu=false; visual.startScreen() })
+                                    }
+                                }
                                 Spacer(Modifier.weight(1f))
                                 if (config.provider == "gemini" && config.origin.isNotEmpty()) {
                                     Checkbox(nextHistory, { nextHistory = it }, enabled = idle)
-                                    Text("Incluir histórico", fontSize = 13.sp)
+                                    Text("Histórico", fontSize = 13.sp)
                                 }
                             }
                             if (listening.isNotEmpty()) Text(listening, color = mint, fontSize = 13.sp)
@@ -254,7 +266,7 @@ private fun Settings(app: MainActivity) = with(app) {
                 Text("Voz Ultron • Fish Audio", Modifier.weight(1f))
                 Switch(p.fish, { p = p.copy(fish = it) })
             }
-            Text("Ative para enviar respostas à Fish Audio pelo Worker com FISH_API_KEY. Sem acesso, tentarei a voz local. Salve acima.", color = dim)
+            Text("A Fish Audio recebe as respostas, incluindo dados de bateria, RAM, brilho e clima. Em caso de falha, a resposta fica em texto. Dados privados usam voz local. Salve acima.", color = dim)
             OutlinedButton({ say("Olá. Ultron pronto para receber seus comandos.") }, enabled = idle && p == config) {
                 Text("Testar voz salva")
             }
@@ -301,6 +313,7 @@ private fun Access(app: MainActivity, listening: String) = with(app) {
         Button({ guided = true }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Configurar acessos") }
         if (wakeReady) ListeningButton(app,running)
         AccessButtons(app)
+        AliasPanel(app)
         ContactAccess(app)
         Text("Internet, abertura de apps, volume e alarmes não exigem autorização adicional. Acesso às notificações permite responder no WhatsApp e controlar o Spotify.", color = dim)
         TextButton({ openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }) {
@@ -308,6 +321,7 @@ private fun Access(app: MainActivity, listening: String) = with(app) {
         }
         HorizontalDivider()
         Text("Chamar em segundo plano", color = mint, fontSize = 20.sp)
+        Text("Com o perfil cadastrado e o aparelho desbloqueado, sua voz autoriza abertura de apps, brilho, volume e lanterna. Gravações podem enganar o reconhecimento.", color=dim)
         Text("Grave apenas “Ultron” três vezes, no mesmo tom. Inicie a escuta, diga Ultron, faça uma pausa e aguarde o sinal antes do pedido.", color = dim)
         Text("O microfone permanece ativo com notificação e consome bateria. Pode haver ativações por engano. Pare pela notificação. Após reiniciar ou forçar parada, ative aqui novamente.", color = dim)
         Text("Hora, bateria e tela funcionam bloqueadas. O clima envia a cidade ao Open-Meteo. Notícias exigem revisão. Gemini direto em segundo plano exige voz cadastrada e tela desbloqueada. Outros pedidos ficam para revisão por 60 segundos.", color = dim)

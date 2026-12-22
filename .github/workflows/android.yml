@@ -123,7 +123,7 @@ jobs:
           timeout 145 adb shell am instrument -w -r \
             -e class br.dev.ultron.PortugueseVoiceTest,br.dev.ultron.GeminiSettingsTest,br.dev.ultron.AssistantAndroidTest,br.dev.ultron.AppActionsTest,br.dev.ultron.ToolsTest \
             br.dev.ultron.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee resultado-voz.txt
-          grep -F 'OK (13 tests)' resultado-voz.txt
+          grep -F 'OK (15 tests)' resultado-voz.txt
       - name: Diagnóstico do emulador
         if: always()
         run: |

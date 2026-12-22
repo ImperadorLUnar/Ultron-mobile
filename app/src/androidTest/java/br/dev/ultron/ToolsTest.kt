@@ -36,4 +36,18 @@ class ToolsTest {
             assertEquals("WRITE_SETTINGS",result.error)
         }
     }
+
+    @Test fun voiceGrantDoesNotSendMessages() = runBlocking {
+        val msg = ToolRouter.local("WhatsApp para Ana dizendo Oi",Command.Conversation("Ana","Oi"))!!.single()
+        assertEquals("DENIED",executor.execute(msg,Approval(msg,byVoice=true)).error)
+    }
+
+    @Test fun dashboardKeepsRealReadingsAndLegacyText() = runBlocking {
+        val reading = executor.execute(ToolRouter.status("storage"))
+        val body = dashboardText(reading.message,listOf("storage" to reading.data))
+        assertEquals(reading.data.getLong("total_bytes"),JSONObject(body.substringAfter("/")).getJSONArray("tiles")
+            .getJSONObject(0).getJSONObject("data").getLong("total_bytes"))
+        assertEquals("Mensagem",dashboardText("Mensagem", emptyList()))
+        assertTrue(context.launchables().isNotEmpty())
+    }
 }

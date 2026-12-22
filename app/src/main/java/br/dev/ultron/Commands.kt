@@ -79,10 +79,12 @@ fun parseCommand(input: String): Command {
     if (Regex("\\b(sms|mensagem|mensagens|ligacao|discar)\\b").containsMatchIn(key) &&
         Regex("\\b(envia|envie|enviar|mande|manda|mandar|faca|fazer|discar|para)\\b").containsMatchIn(key))
         return Command.Invalid
-    match("((?:(?:como esta|qual e|qual|ver|consulte) (?:o )?)?(?:clima|tempo|temperatura|previsao do tempo)(?: agora)? (?:em|de)) (.+)")?.let {
+    match("((?:(?:como esta|qual e|qual|ver|consulte) (?:o )?)?(?:clima|tempo|temperatura|previsao do tempo)(?: agora| atual)? (?:em|de)) (.+)")?.let {
         val city = payload(it[1])
         return if (city.length in 2..80 && city.matches(Regex("[\\p{L} '-]+"))) Command.Weather(city) else Command.Invalid
     }
+    if (key in setOf("clima atual","como esta o clima","clima agora","tempo agora","temperatura atual"))
+        return Command.Weather("")
     if (key in setOf("clima","tempo","temperatura","previsao do tempo")) return Command.Invalid
     match("((?:lembrete|me lembre|lembre-me) (?:em |daqui a )?(\\d{1,5}) (minutos?|min|horas?)(?: de)?) (.+)")?.let {
         val minutes = it[2].toInt() * if (it[3].startsWith("h")) 60 else 1
@@ -101,3 +103,9 @@ fun validOrigin(value: String): Boolean = runCatching {
         uri.rawPath in listOf("", "/") && uri.rawQuery == null && uri.rawFragment == null &&
         uri.port in listOf(-1, 443)
 }.getOrDefault(false)
+
+fun visualCommand(text: String): String? = when (normalized(text.trim()).removePrefix("ultron").trimStart(' ', ',').trimEnd('.', '?')) {
+    "ver pela camera","olhe pela camera","o que voce esta vendo","camera do ultron","analisar imagem" -> "camera"
+    "compartilhar tela","compartilhe a tela","compartilhar a tela","veja minha tela" -> "screen"
+    else -> null
+}

@@ -120,8 +120,10 @@ internal fun parseIntegration(raw: String, today: LocalDate = LocalDate.now()): 
     match("""(?:(?:abra|abrir) (?:o )?spotify e )?(?:tocar|toque|toca|reproduza) (?:a musica |musica )?(.+?)(?: no spotify)?""")?.let {
         return if (it[1].length in 1..180) Command.Play(it[1]) else Command.Invalid
     }
-    match("""(?:abra|abrir|abre|iniciar|inicie) (?:o |a )?(?:app |aplicativo )?(.+)""")?.let {
-        return if (it[1].length <= 80) Command.Open(text.takeLast(it[1].length)) else Command.Invalid
+    match("""(?:(?:por favor|pode|quero que voce) )?(?:abra|abrir|abre|iniciar|inicie) (?:o |a )?(?:app |aplicativo )?(?:o |a )?(.+?)(?: por favor| pra mim| para mim)?""")?.let {
+        val start = key.lastIndexOf(it[1])
+        if (it[1].length !in 1..80 || start < 0 || start + it[1].length > text.length) return Command.Invalid
+        return Command.Open(text.substring(start,start + it[1].length))
     }
     match("""(?:(?:crie|criar|marque|agende|agendar) (?:um )?)?(?:evento|compromisso|reuniao) (.+?) (?:para )?(hoje|amanha|\d{1,2}/\d{1,2}/\d{4}) (?:as |a )?(.+)""")?.let {
         val date = when (it[2]) {

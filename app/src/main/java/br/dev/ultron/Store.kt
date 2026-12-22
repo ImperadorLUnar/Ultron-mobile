@@ -88,6 +88,20 @@ class Store private constructor(context: Context) {
         check(prefs.edit().putString("config", seal("config", json.toString())).commit())
     }
 
+    fun weatherCity(): String = prefs.getString("weatherCity",null)?.let { unseal("weatherCity",it) }.orEmpty()
+    fun saveCity(city: String) {
+        prefs.edit().putString("weatherCity",seal("weatherCity",city)).apply()
+    }
+
+    fun aliases(): Map<String,String> {
+        val encrypted = prefs.getString("aliases",null) ?: return emptyMap()
+        val obj = JSONObject(unseal("aliases",encrypted))
+        return obj.keys().asSequence().associateWith { obj.getString(it) }
+    }
+    fun saveAliases(entries: Map<String,String>) {
+        prefs.edit().putString("aliases",seal("aliases",JSONObject(entries).toString())).apply()
+    }
+
     fun contacts(): Map<String, String> {
         val data = prefs.getString("contacts", null) ?: return emptyMap()
         val obj = JSONObject(unseal("contacts", data))

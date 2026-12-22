@@ -9,11 +9,26 @@ Para baixar o APK diretamente, abra [a versão publicada](https://github.com/Imp
 1. Abra [Actions](https://github.com/ImperadorLUnar/Ultron-mobile/actions/workflows/android.yml) no navegador com sua conta GitHub. Se necessário, use a opção de site para computador.
 2. Abra uma execução verde e, em **Artifacts**, baixe **Ultron-Mobile**. Extraia o ZIP no app Arquivos. O artefato inclui o APK e o arquivo SHA256SUMS e fica disponível por 14 dias.
 3. Abra **Ultron-Mobile.apk**. Se solicitado pelo Android, autorize a instalação para o gerenciador de arquivos de confiança. Revogue a autorização após instalar. Mantenha o Play Protect ligado.
-4. Experimente **Ligar a lanterna**, toque em **Enviar** e confirme. A autorização da câmera permite controlar o flash. A câmera não captura imagens.
+4. Experimente **Ligar a lanterna**, toque em **Enviar** e confirme. A autorização da câmera permite controlar o flash. Para analisar uma foto, abra Visão.
 
 Para solicitar alterações, use o Codex com este repositório selecionado. Cada envio para `main` aciona o [workflow](.github/workflows/android.yml). Para recompilar sem mudar o projeto, use **Run workflow**. O workflow não publica o Worker.
 
 **Assinatura e atualizações.** Sem os segredos de assinatura, cada execução gera uma chave temporária. O Android exige desinstalar a versão anterior para trocar de assinatura e isso apaga os dados locais, incluindo o perfil de voz. Antes de acumular memórias, configure uma chave estável se desejar preservar dados entre compilações. Em **Settings → Secrets and variables → Actions**, guarde o conteúdo em Base64 de um arquivo PKCS12 como `SIGNING_STORE_BASE64` e a senha como `SIGNING_PASSWORD`. Use o alias `ultron` e a mesma senha para a chave e o arquivo. Mantenha uma cópia privada e cifrada. Nunca inclua esses dados em um commit, issue ou mensagem.
+
+## Versão 0.5.0 • comandos com voz cadastrada
+
+1. Em **Ajustes → Cadastrar minha voz**, grave as três frases. Esse perfil verifica o locutor do pedido. Em **Permissões → Chamar em segundo plano**, grave a palavra “Ultron” três vezes e ative a escuta. São cadastros diferentes. Use **Falar** para testar sem a palavra de ativação.
+2. Com o aparelho desbloqueado e a voz reconhecida, os pedidos locais para abrir apps, mudar o brilho e o volume e ligar a lanterna seguem direto. Experimente “Pode abrir o YouTube pra mim?”, “Brilho em vinte e cinco por cento” ou “Volume de mídia em quarenta por cento”. O Android ainda exige os acessos de sistema. Pedidos digitados que alteram o aparelho, ações sugeridas pela IA, notificações, localização e envios continuam com revisão. O reconhecimento de locutor pode aceitar gravações ou rejeitar falas curtas.
+3. Para abrir apps fora do Ultron, ative **Acessibilidade**. O Android pode impedir a abertura direta. Nesse caso, toque no atalho da notificação, disponível por 45 segundos. Com a tela bloqueada, desbloqueie para revisar o pedido. Na Realme UI, habilite atividade em segundo plano se necessário.
+4. Se a pronúncia não for reconhecida, experimente “Abra o mensageiro” ou “Abra o aplicativo vídeos”. Em **Permissões → Apelidos de voz para apps**, digite o nome como foi transcrito, sem o verbo “abrir”, e escolha o destino na lista. Os apelidos são cifrados no aparelho.
+5. Peça “Uso da RAM”, “Uso do armazenamento” ou “Clima em Recife”. Os cartões registram dados do instante da consulta. “Clima atual” repete a última cidade consultada com sucesso, mesmo após reiniciar. Informe uma nova cidade para alterá-la. A limpeza de dados de conversa também remove a cidade.
+
+### Câmera e compartilhamento de tela
+
+- Em **Visão → Ver pela câmera**, enquadre o objeto com a câmera traseira e toque em **Usar imagem**. Você também pode dizer “Olhe pela câmera” com o Ultron aberto.
+- Em **Visão → Compartilhar tela**, escolha a janela ou a tela no Android e abra o conteúdo desejado. O serviço captura um quadro após seis segundos e encerra o compartilhamento. Volte ao Ultron para revisar. O sistema pode ocultar janelas protegidas, inclusive a do Ultron.
+- Confira a prévia, digite uma pergunta opcional e toque em **Enviar ao Gemini** ou **Descartar**. Uma foto em JPEG e a pergunta seguem ao Worker pela rota /v1/vision. A câmera e a tela não transmitem vídeo ao Gemini. A resposta não aciona ferramentas. O aplicativo não grava a imagem no histórico ou na galeria. A prévia expira e a análise depende da chave do Gemini no Worker.
+- Ao escolher Fish Audio, os textos de respostas comuns, inclusive métricas do aparelho e clima, são encaminhados para síntese. Perguntas privadas como localização, notificações e análises de imagem usam leitura local. Se a Fish Audio falhar, consulte o texto e a mensagem de erro. A primeira parte das falas longas é curta, e a próxima é solicitada enquanto a anterior toca. A latência depende da rede, da geração e das cotas.
 
 ## Central de Acessos do Ultron
 
@@ -28,7 +43,7 @@ Em **Permissões**, escolha os recursos que deseja. O estado é atualizado ao vo
 
 | Pedido | Comportamento |
 | --- | --- |
-| Baixa o brilho pra 25%, aumenta o volume da mídia e me diz quanto tenho de bateria e RAM | Confira as quatro operações e confirme uma vez. Se alguma falhar, as seguintes param. As já realizadas permanecem. |
+| Baixa o brilho pra 25%, aumenta o volume da mídia e me diz quanto tenho de bateria e RAM | Com voz verificada, os ajustes seguem direto. Por texto, confira as quatro operações e confirme uma vez. Se alguma falhar, as seguintes param. As já realizadas permanecem. |
 | Brilho automático / Coloca mídia em 40% / Aumenta 2 pontos / Volume de alarme em 35% | O Android define os limites e pode vincular toque e notificações ou bloquear o ajuste no modo Não Perturbe. |
 | Minha localização / RAM / Bateria / Informações do celular | Consulta local. A localização aparece só na janela privada. |
 | Pesquise na web energia solar | Com confirmação, tenta Gemini com Google Search e fontes. Se indisponível, consulta a Wikipédia em português, identificada na resposta. Sem resultado, oferece o navegador. Para manchetes recentes, use o pedido de notícias. |
@@ -40,7 +55,7 @@ O serviço de acessibilidade atua somente depois de uma confirmação no Ultron 
 ### Como funcionam as ações
 
 - A interface WakeWordEngine permite substituir o detector. UltronWakeWordService usa serviço de microfone visível com bloqueio parcial de CPU temporizado e renovado durante a escuta. A captura da palavra pausa durante comandos, respostas e chamadas. O Android pode silenciar o microfone em disputa com outro app. O serviço tenta novamente. O boot apenas oferece uma notificação. Não há sobreposição, SMS direto, assistente padrão, localização em segundo plano, acesso root ou hotword privilegiada.
-- ToolRouter resolve os padrões locais primeiro. Com Gemini, outros pedidos de conversa passam pelo Worker em /v1/route com os oito esquemas de ferramentas. O Worker e o Android validam os parâmetros. DeviceActionExecutor registra o tipo e o resultado da ação, sem gravar argumentos no registro. Status, brilho e volume podem ser combinados em até seis operações. As demais ações são individuais. A confirmação vale por até 90 segundos e exige o botão no aparelho. A ferramenta de mensagens jamais aceita confirmação do modelo.
+- ToolRouter resolve os padrões locais primeiro. Com Gemini, outros pedidos de conversa passam pelo Worker em /v1/route com os oito esquemas de ferramentas. O Worker e o Android validam os parâmetros. DeviceActionExecutor registra o tipo e o resultado da ação, sem gravar argumentos no registro. Status, brilho e volume podem ser combinados em até seis operações. As demais ações são individuais. Quando o plano exige confirmação, ela vale por até 90 segundos e exige o botão no aparelho. A ferramenta de mensagens jamais aceita confirmação do modelo.
 - A visibilidade de pacotes serve para procurar apps por nome ou apelido e sugerir alternativas. A lista de apps fica no telefone. Para responder pelo WhatsApp, a notificação deve ser única e ter até 15 minutos. Ações de notificação e leitura de tela usam serviços diferentes. Por segurança, confira texto e destino antes de qualquer envio. Evite ditar segredos. Perguntas livres podem ser enviadas ao provedor.
 - Para validar no aparelho, teste “Ultron” com o app aberto, em outro app e com a tela apagada. Peça as horas e verifique se a resposta não reativa o microfone. Pause, retome, faça uma chamada e reinicie. Teste brilho e localização antes e depois das permissões. Confira volume, bateria, RAM e apps abertos. Experimente uma busca e uma resposta a uma notificação de teste. Cancele a primeira tentativa e confira o registro antes de confirmar outra.
 
@@ -70,7 +85,7 @@ Os nomes e números autorizados são cifrados no aparelho e podem ser removidos 
 ## Voz e configuração
 
 - **Ajustes → Gemini** envia a pergunta sem diálogo extra. **Incluir histórico** vale para uma pergunta e começa desligado. As ações sensíveis continuam exigindo confirmação. Revise o destino antes de salvar.
-- Para a [voz Ultron](https://fish.audio/m/63e836cad21d4731967702e410769c6b), crie uma [chave de API](https://fish.audio/app/api-keys/) e adicione `FISH_API_KEY` como **Secret** no Worker. Mantenha o token atual. Ative **Ouvir respostas em pt-BR** e **Voz Ultron • Fish Audio** e toque em **Salvar ajustes**. Volte a Ajustes e toque em **Testar voz salva**. A voz usa `s3-pro-free`, sujeita a disponibilidade e limites. A resposta vai ao serviço em partes de até 1.100 caracteres. O áudio MP3 é reproduzido em memória. Se falhar, o app tenta o sintetizador local. Notificações e detalhes do aparelho usam apenas voz local. Cada parte consome uma consulta da cota do Worker.
+- Para a [voz Ultron](https://fish.audio/m/63e836cad21d4731967702e410769c6b), crie uma [chave de API](https://fish.audio/app/api-keys/) e adicione `FISH_API_KEY` como **Secret** no Worker. Mantenha o token atual. Ative **Ouvir respostas em pt-BR** e **Voz Ultron • Fish Audio** e toque em **Salvar ajustes**. Volte a Ajustes e toque em **Testar voz salva**. A voz usa `s3-pro-free`, sujeita a disponibilidade e limites. A resposta vai ao serviço em partes de até 1.000 caracteres. O áudio MP3 é reproduzido em memória. Notificações e localização usam voz local. Cada parte consome uma consulta da cota do Worker.
 - **Permissões** permite solicitar microfone, câmera para lanterna e notificações individualmente. A leitura de notificações exige acesso especial nas configurações do sistema. Confira o volume de mídia.
 - **Permissões → Gravar Ultron** cadastra três exemplos curtos da palavra isolada. Os padrões acústicos são cifrados no aparelho. Toque em **Ativar escuta** com o app visível. Diga **Ultron**, espere o sinal e fale o pedido. Um serviço de microfone com notificação pode continuar em segundo plano e com a tela apagada. Use **Desligar serviço** para desligar. A escuta consome bateria, pode errar e depende das restrições do fabricante. Após parada forçada, encerramento pelo sistema ou reinício, reative manualmente.
 - A chamada usa comparação temporal de características acústicas (DTW). O perfil opcional **Cadastrar minha voz** verifica o locutor do comando após a chamada. Com perfil ativo, use uma frase completa. No segundo plano, o Gemini direto exige perfil, aparelho desbloqueado e configuração válida. Não inclui histórico. Pedidos que exigem revisão ficam em memória por até um minuto enquanto aguardam abertura do app. Toque na notificação, desbloqueie, revise e envie.
@@ -116,7 +131,7 @@ O backend vem em arquivos. Para usá-lo, configure pelo painel da Cloudflare no 
 
 Para usar o Gemini, crie a chave no [Google AI Studio](https://aistudio.google.com/apikey), salve-a como **Secret** em **Variables and Secrets** no seu Worker e escolha **Gemini** nos Ajustes do Ultron. No campo **Token do Worker**, use o valor de `APP_TOKEN`.
 
-O Worker aceita somente POST em `/v1/chat`, `/v1/route`, `/v1/search` e `/v1/speech` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
+O Worker aceita somente POST em `/v1/chat`, `/v1/route`, `/v1/search`  , `/v1/vision` e `/v1/speech` com Bearer token e JSON. A cota é de 12 pedidos por minuto por instalação do Worker. Erros 401 indicam token inválido, 429 indicam cota, 503 indicam falta de chave ou falha do D1 e 502 indicam problema com o provedor. A oferta de modelos pode mudar. Ajuste a variável correspondente se necessário.
 
 ## Privacidade e arquitetura
 
