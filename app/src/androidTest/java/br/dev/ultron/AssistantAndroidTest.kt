@@ -53,4 +53,30 @@ class AssistantAndroidTest {
             store.saveWake(wake)
         }
     }
+
+    @Test fun verifiedCommandOpensInstalledAppWithoutDialog() {
+        val context = registry.targetContext
+        val apps = runBlocking { context.launchables() }
+        val settings = apps.first { it.pkg == "com.android.settings" }
+        val activity = registry.startActivitySync(Intent(context,MainActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        val device = UiDevice.getInstance(registry)
+        try {
+            assertTrue(device.wait(Until.hasObject(By.text("Permissões")),10000))
+            registry.runOnMainSync {
+                activity.config = activity.config.copy(speak=false)
+                activity.draft = "Uso da RAM"
+                activity.review(verified=true)
+            }
+            assertTrue(device.wait(Until.hasObject(By.text("RAM em uso")),10000))
+            registry.runOnMainSync {
+                activity.draft = "Abra o aplicativo " + settings.label
+                activity.review(verified=true)
+            }
+            assertTrue(device.wait(Until.hasObject(By.pkg(settings.pkg).depth(0)),10000))
+        } finally {
+            device.pressBack()
+            registry.runOnMainSync { activity.finish() }
+        }
+    }
 }
